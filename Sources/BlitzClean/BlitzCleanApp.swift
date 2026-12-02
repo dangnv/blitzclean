@@ -66,6 +66,12 @@ struct BlitzCleanApp: App {
           NotificationCenter.default.post(name: .openWorkspace, object: nil)
         }.keyboardShortcut("0")
       }
+      CommandGroup(replacing: .appInfo) {
+        Button(L10n.tr("About BlitzClean")) {
+          cleanNavigation.page = .about
+          NotificationCenter.default.post(name: .openWorkspace, object: nil)
+        }
+      }
       CommandGroup(replacing: .appSettings) {
         Button(L10n.tr("Settings…")) {
           cleanNavigation.page = .settings

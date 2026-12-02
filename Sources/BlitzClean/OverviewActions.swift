@@ -166,6 +166,23 @@ enum OverviewProblems {
     return Array(runtimes.dropLast()) + caches + trash
   }
 
+  /// Unit IDs already covered by the active Overview disk problem card, so Safe Quick Actions never duplicates them.
+  static func diskCoveredUnitIDs(
+    diskAvailable: UInt64, diskTotal: UInt64, units: [DriveUnit],
+    protectedRuntimePaths: Set<String>
+  ) -> Set<String> {
+    let tone = diskTone(available: diskAvailable, total: diskTotal)
+    let safeInput = Input(
+      diskAvailable: diskAvailable, diskTotal: diskTotal, units: units,
+      protectedRuntimePaths: protectedRuntimePaths, dependencyBytes: 0, oldFileBytes: 0,
+      ramAvailable: 0, swapBytes: 0, memory: .good, idle: [], largest: nil, detachedAgents: [],
+      agents: .init(sessions: 0, memoryBytes: 0, room: 0, typicalBytes: 0, mix: []),
+      runaway: nil, frozenApps: 0, restart: nil, stuckBuilds: [])
+    let safe = safeDiskUnits(safeInput)
+    guard tone != .good || total(safe) >= 10_000_000_000 else { return [] }
+    return Set(safe.map(\.id))
+  }
+
   private static func disk(_ input: Input, language: AppLanguage) -> OverviewProblem? {
     let tone = diskTone(input)
     let safe = safeDiskUnits(input)

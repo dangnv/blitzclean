@@ -78,8 +78,12 @@ struct DriveBreakdownTests {
     try payload.write(to: URL(fileURLWithPath: home + "/Library/Caches/new/b"))
     try payload.write(to: URL(fileURLWithPath: home + "/dev/app/node_modules/x/c"))
     try payload.write(to: URL(fileURLWithPath: home + "/dev/app/main.swift"))
+    let twoHoursAgo = Date.now.addingTimeInterval(-7_200)
     try fileManager.setAttributes(
-      [.modificationDate: Date.now.addingTimeInterval(-7_200)],
+      [.modificationDate: twoHoursAgo],
+      ofItemAtPath: home + "/Library/Caches/old/a")
+    try fileManager.setAttributes(
+      [.modificationDate: twoHoursAgo],
       ofItemAtPath: home + "/Library/Caches/old")
 
     let catalog = DriveCatalog(
@@ -99,6 +103,49 @@ struct DriveBreakdownTests {
     #expect(outcome.skippedRecent == 1)
     #expect(fileManager.fileExists(atPath: home + "/Library/Caches/new/b"))
     #expect(fileManager.fileExists(atPath: home + "/dev/app/main.swift"))
+  }
+
+  @Test func skipsOldDirectoryWithRecentlyModifiedDescendantAndUnreadableSubdirectory() throws {
+    let base = try #require(
+      ReviewFile.canonicalPath(FileManager.default.temporaryDirectory.path))
+    let home = base + "/drive-desc-" + UUID().uuidString
+    let fileManager = FileManager.default
+    let lockedSub = home + "/Library/Caches/old-locked/secret"
+    defer {
+      try? fileManager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: lockedSub)
+      try? fileManager.removeItem(atPath: home)
+    }
+
+    let freshParent = home + "/Library/Caches/old-with-fresh"
+    let freshSub = freshParent + "/nested"
+    let freshFile = freshSub + "/recent.dat"
+    try fileManager.createDirectory(atPath: freshSub, withIntermediateDirectories: true)
+    try Data("recent".utf8).write(to: URL(fileURLWithPath: freshFile))
+
+    let oldDate = Date.now.addingTimeInterval(-48 * 3_600)
+    // Backdate parent and nested directory, leaving the descendant file recently modified.
+    try fileManager.setAttributes([.modificationDate: oldDate], ofItemAtPath: freshSub)
+    try fileManager.setAttributes([.modificationDate: oldDate], ofItemAtPath: freshParent)
+
+    // Also create an old directory with an unreadable nested directory (must fail closed).
+    try fileManager.createDirectory(atPath: lockedSub, withIntermediateDirectories: true)
+    try fileManager.setAttributes([.modificationDate: oldDate], ofItemAtPath: lockedSub)
+    try fileManager.setAttributes(
+      [.modificationDate: oldDate], ofItemAtPath: home + "/Library/Caches/old-locked")
+    try fileManager.setAttributes([.posixPermissions: 0o000], ofItemAtPath: lockedSub)
+
+    let catalog = DriveCatalog(
+      .init(home: home, temporary: home + "/tmp-missing", systemRoots: []))
+    let spec = try #require(catalog.spec("caches.apps"))
+    let caches = DriveUnit(
+      id: spec.id, title: spec.title, detail: spec.detail, group: spec.group, paths: spec.paths,
+      removal: spec.removal, minimumAge: spec.minimumAge, bytes: 0, folders: 0, partial: false)
+
+    let outcome = DriveRemover.remove(.init(unit: caches, home: home))
+    #expect(outcome.removed.isEmpty)
+    #expect(outcome.skippedRecent == 2)
+    #expect(fileManager.fileExists(atPath: freshFile))
+    #expect(fileManager.fileExists(atPath: home + "/Library/Caches/old-locked"))
   }
 }
 

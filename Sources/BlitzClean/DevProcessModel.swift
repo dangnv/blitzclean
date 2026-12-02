@@ -2,6 +2,137 @@ import AppKit
 import Darwin
 import Foundation
 
+enum ProcessPriorityProbe {
+  enum State: Equatable, Sendable {
+    case backgrounded
+    case normal
+    case exited
+    case unavailable
+  }
+
+  /// Darwin background QoS scheduling priority (`BASEPRI_BACKGROUND = 4`).
+  static let backgroundPriorityCeiling: Int32 = 4
+
+  /// Queries Darwin background priority while distinguishing confirmed exit (`ESRCH`) and
+  /// transient read failures from normal priority.
+  static func state(of processID: Int32) -> State {
+    var info = proc_taskinfo()
+    let expected = Int32(MemoryLayout<proc_taskinfo>.size)
+    errno = 0
+    let actual = proc_pidinfo(processID, PROC_PIDTASKINFO, 0, &info, expected)
+    if actual == expected {
+      return info.pti_priority <= backgroundPriorityCeiling ? .backgrounded : .normal
+    }
+    if errno == ESRCH { return .exited }
+    if kill(processID, 0) == -1, errno == ESRCH { return .exited }
+    return .unavailable
+  }
+
+  /// Convenience helper for live checks.
+  static func isBackgrounded(_ processID: Int32) -> Bool {
+    state(of: processID) == .backgrounded
+  }
+}
+
+/// Persists validated process identities moved to Darwin background priority and reconciles them
+/// against live process identities and kernel priority across refreshes and app restarts.
+struct BackgroundedProcessTracker {
+  private let storeURL: URL
+  private let priorityState: (Int32) -> ProcessPriorityProbe.State
+  private let readIdentity: (Int32) -> DevProcessIdentity?
+  private(set) var tracked: [Int32: DevProcessIdentity]
+
+  init(
+    storeURL: URL = AppData.file("backgrounded-processes.json"),
+    priorityState: @escaping (Int32) -> ProcessPriorityProbe.State = ProcessPriorityProbe.state,
+    readIdentity: @escaping (Int32) -> DevProcessIdentity? = DevProcessIdentity.read
+  ) {
+    self.storeURL = storeURL
+    self.priorityState = priorityState
+    self.readIdentity = readIdentity
+    if let data = try? Data(contentsOf: storeURL),
+      let list = try? JSONDecoder().decode([DevProcessIdentity].self, from: data)
+    {
+      tracked = Dictionary(uniqueKeysWithValues: list.map { ($0.process.processID, $0) })
+    } else {
+      tracked = [:]
+    }
+  }
+
+  mutating func record(_ identities: [DevProcessIdentity]) {
+    guard !identities.isEmpty else { return }
+    for identity in identities {
+      tracked[identity.process.processID] = identity
+    }
+    save()
+  }
+
+  mutating func remove(processIDs: [Int32]) {
+    var changed = false
+    for pid in processIDs where tracked.removeValue(forKey: pid) != nil {
+      changed = true
+    }
+    if changed { save() }
+  }
+
+  /// Drops only confirmed exited, PID-reused, or normal-priority entries; preserves entries across
+  /// transient scan/probe read failures so later successful scans recover the Normal priority action.
+  mutating func reconcile(
+    consumers: [ResourceConsumer],
+    liveIdentities: [Int32: DevProcessIdentity]
+  ) -> Set<String> {
+    var nextTracked: [Int32: DevProcessIdentity] = [:]
+    var activeBackgroundPIDs: Set<Int32> = []
+    for (pid, expected) in tracked {
+      let live = liveIdentities[pid] ?? readIdentity(pid)
+      let prio = priorityState(pid)
+      if let live {
+        guard expected.matches(live) else { continue }
+        switch prio {
+        case .backgrounded:
+          nextTracked[pid] = live
+          activeBackgroundPIDs.insert(pid)
+        case .normal, .exited:
+          continue
+        case .unavailable:
+          // Identity still matches; keep persisted record and UI restore state until next clean probe.
+          nextTracked[pid] = live
+          activeBackgroundPIDs.insert(pid)
+        }
+      } else {
+        switch prio {
+        case .exited, .normal:
+          continue
+        case .backgrounded, .unavailable:
+          // Snapshot omitted this PID transiently; preserve record on disk without falsely matching another PID.
+          nextTracked[pid] = expected
+        }
+      }
+    }
+    if nextTracked != tracked {
+      tracked = nextTracked
+      save()
+    }
+    guard !activeBackgroundPIDs.isEmpty else { return [] }
+    return Set(
+      consumers.compactMap { consumer in
+        consumer.processIDs.contains { activeBackgroundPIDs.contains($0) } ? consumer.id : nil
+      })
+  }
+
+  private func save() {
+    let list = tracked.values.sorted { $0.process.processID < $1.process.processID }
+    if list.isEmpty {
+      try? FileManager.default.removeItem(at: storeURL)
+      return
+    }
+    guard let data = try? JSONEncoder().encode(list) else { return }
+    try? FileManager.default.createDirectory(
+      at: storeURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try? data.write(to: storeURL, options: .atomic)
+  }
+}
+
 @MainActor
 final class DevProcessModel: ObservableObject {
   @Published private(set) var processes: [DevProcess] = []
@@ -14,8 +145,9 @@ final class DevProcessModel: ObservableObject {
   @Published private(set) var stoppingIDs: Set<Int32> = []
   @Published private(set) var consumers: [ResourceConsumer] = []
   @Published private(set) var activity = ConsumerActivity.load()
-  /// Consumers the user moved to background priority in this session.
+  /// Consumers with at least one surviving validated process running in Darwin background priority.
   @Published private(set) var backgrounded: Set<String> = []
+  private var backgroundTracker = BackgroundedProcessTracker()
   @Published private(set) var actingConsumers: Set<String> = []
   @Published private(set) var consumerMessage: String?
 
@@ -152,6 +284,9 @@ final class DevProcessModel: ObservableObject {
       let built = ResourceConsumers.build(
         .init(threads: scanned.threads, resources: scanned.resources, stopped: stopped))
       if consumers != built { consumers = built }
+      let nextBackgrounded = backgroundTracker.reconcile(
+        consumers: built, liveIdentities: scanned.identities)
+      if backgrounded != nextBackgrounded { backgrounded = nextBackgrounded }
       var next = activity
       next.record(.init(consumers: built, date: .now))
       if next != activity {
@@ -493,33 +628,48 @@ final class DevProcessModel: ObservableObject {
   }
 
   /// Background priority gives a consumer CPU only when nothing else needs it; it is reversible.
-  func setBackground(_ request: ConsumerPriority) {
+  @discardableResult
+  func setBackground(_ request: ConsumerPriority) -> BlitzStatusMessage {
     let activeLanguage = AppLocalization.shared.language
     let consumer = request.consumer
-    var changed = 0
+    var changedIdentities: [DevProcessIdentity] = []
     for pid in consumer.processIDs {
       guard let expected = identities[pid], let current = DevProcessIdentity.read(pid),
         expected.matches(current), current.process.owner == getuid(), pid != getpid()
       else { continue }
       if setpriority(PRIO_DARWIN_PROCESS, id_t(pid), request.background ? PRIO_DARWIN_BG : 0) == 0 {
-        changed += 1
+        changedIdentities.append(current)
       }
     }
-    guard changed > 0 else {
-      consumerMessage = L10n.format(
+    guard !changedIdentities.isEmpty else {
+      if !request.background {
+        backgroundTracker.remove(processIDs: consumer.processIDs)
+        backgrounded = backgroundTracker.reconcile(
+          consumers: consumers, liveIdentities: identities)
+      }
+      let text = L10n.format(
         "%@ changed or exited. The list is refreshed.", consumer.name, language: activeLanguage)
+      consumerMessage = text
       refresh()
-      return
+      return .init(text: text, tone: .warning)
     }
     if request.background {
-      backgrounded.insert(consumer.id)
-      consumerMessage = L10n.format(
+      backgroundTracker.record(changedIdentities)
+      backgrounded = backgroundTracker.reconcile(
+        consumers: consumers, liveIdentities: identities)
+      let text = L10n.format(
         "%@ now runs in the background: it only gets CPU that nothing else needs.",
         consumer.name, language: activeLanguage)
+      consumerMessage = text
+      return .init(text: text, tone: .good)
     } else {
-      backgrounded.remove(consumer.id)
-      consumerMessage = L10n.format(
+      backgroundTracker.remove(processIDs: consumer.processIDs)
+      backgrounded = backgroundTracker.reconcile(
+        consumers: consumers, liveIdentities: identities)
+      let text = L10n.format(
         "%@ runs at normal priority again.", consumer.name, language: activeLanguage)
+      consumerMessage = text
+      return .init(text: text, tone: .good)
     }
   }
 

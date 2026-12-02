@@ -62,23 +62,19 @@ struct BlitzTrayView: View {
       }
       BlitzActionMenu(label: L10n.tr("BlitzClean settings"), symbol: "gearshape") {
         Button(L10n.tr("Settings…")) { open(.settings) }
+        Button(L10n.tr("About Us…")) { open(.about) }
         if updates.version == nil {
           Button(L10n.tr("Check for updates…")) { updates.check() }.disabled(!updates.canCheck)
         }
         Divider()
-        Text(L10n.tr("More from BlitzReels")).font(BlitzType.caption)
-          .foregroundStyle(BlitzUI.tertiaryText)
-          .padding(.horizontal, 10).padding(.top, 4)
-        ForEach(AppBrand.family) { app in
-          Button {
-            NSWorkspace.shared.open(app.url)
-          } label: {
-            HStack {
-              Text(app.name)
-              Spacer()
-              Image(systemName: "arrow.up.right").font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(BlitzUI.tertiaryText)
-            }
+        Button {
+          NSWorkspace.shared.open(CompanyBrand.websiteURL)
+        } label: {
+          HStack {
+            Text(L10n.format("%@ (%@)", CompanyBrand.brandName, CompanyBrand.domain))
+            Spacer()
+            Image(systemName: "arrow.up.right").font(.system(size: 10, weight: .semibold))
+              .foregroundStyle(BlitzUI.tertiaryText)
           }
         }
         Divider()
@@ -381,6 +377,7 @@ struct BlitzSettingsView: View {
   @ObservedObject var recovery: AppRecoveryModel
   @ObservedObject var permissions: PermissionsModel
   @ObservedObject var updates: AppUpdateController
+  var onOpenAbout: () -> Void = {}
   @State private var roots = DeveloperLocations.additionalProjectRoots
 
   private var languageSection: some View {
@@ -402,34 +399,33 @@ struct BlitzSettingsView: View {
     }.blitzCard(padding: 16)
   }
 
-  private var familySection: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      HStack(alignment: .center, spacing: 8) {
-        Text(L10n.tr("Our other apps")).font(BlitzType.section)
-        Spacer()
-        if let wordmark = AppBrand.makerWordmark {
-          Image(nsImage: wordmark).resizable().scaledToFit().frame(height: 13)
-            .accessibilityLabel("BlitzReels")
+  private var aboutLinkSection: some View {
+    Button {
+      onOpenAbout()
+    } label: {
+      HStack(spacing: 12) {
+        BlitzIconTile(symbol: "info.circle", tone: .muted, size: 28)
+        VStack(alignment: .leading, spacing: 2) {
+          Text(L10n.tr("About Us")).font(BlitzType.rowTitle)
+          Text(
+            L10n.format(
+              "%@ %@ · %@ (%@) · Licenses", AppBrand.name, AppBrand.versionSummary,
+              CompanyBrand.brandName, CompanyBrand.domain)
+          )
+          .font(BlitzType.caption)
+          .foregroundStyle(BlitzUI.secondaryText)
+          .lineLimit(1)
         }
+        Spacer(minLength: 8)
+        DmobiWordmark(size: .compact)
+        BlitzChevron()
       }
-      VStack(spacing: 0) {
-        ForEach(AppBrand.family) { app in
-          FamilyAppRow(app: app)
-          if app.id != AppBrand.family.last?.id { BlitzRowDivider(leading: 56) }
-        }
-      }.padding(4).blitzTable()
-      HStack(spacing: 6) {
-        Text(
-          L10n.format(
-            "BlitzClean %@ by BlitzReels. Open source under MIT. Monitoring and cleanup stay on your Mac; optional AI diagnosis sends your question and a sanitized summary to your chosen provider.",
-            AppBrand.version)
-        )
-        .font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
-        Link(L10n.tr("Source code"), destination: AppBrand.repositoryURL).buttonStyle(.plain)
-          .font(BlitzType.caption).underline().foregroundStyle(BlitzUI.supportingText)
-          .blitzPointingHand()
-      }
+      .padding(14)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .contentShape(Rectangle())
     }
+    .buttonStyle(BlitzRowButtonStyle(radius: 12))
+    .blitzSurface()
   }
 
   private var updatesSection: some View {
@@ -515,7 +511,7 @@ struct BlitzSettingsView: View {
         MemoryGuardControls(model: memory)
         projectFolders
         updatesSection
-        familySection
+        aboutLinkSection
       }.font(BlitzType.callout).toggleStyle(BlitzSwitchStyle())
         .frame(maxWidth: .infinity, alignment: .leading).padding(BlitzUI.pagePadding)
     }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

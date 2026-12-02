@@ -14,6 +14,7 @@ final class DriveBreakdownModel: ObservableObject {
   /// means registering it again, which macOS refuses while the disk is nearly full.
   @Published private(set) var protectedRuntimePaths: Set<String> = []
   @Published private(set) var message: BlitzStatusMessage?
+  @Published private(set) var lastRemovalResult: TaggedStatusMessage?
   /// Display order from the last complete scan, so rows keep their place while sizes change.
   @Published private(set) var rank: [String: Int] = [:]
 
@@ -171,8 +172,9 @@ final class DriveBreakdownModel: ObservableObject {
   }
 
   /// Frees the units' space one after another. Every path is re-validated against the catalog first.
-  func remove(_ units: [DriveUnit]) {
-    guard busyID == nil else { return }
+  @discardableResult
+  func remove(_ units: [DriveUnit]) -> UUID? {
+    guard busyID == nil else { return nil }
     if isScanning {
       progress?.cancel()
       progress = nil
@@ -182,9 +184,11 @@ final class DriveBreakdownModel: ObservableObject {
       let spec = catalog.describe(unit.id)
       return unit.removal.isDestructive && spec.removal == unit.removal && spec.paths == unit.paths
     }
-    guard let first = valid.first else { return }
+    guard let first = valid.first else { return nil }
+    let token = UUID()
     busyID = first.id
     message = nil
+    lastRemovalResult = nil
     let before = ResourceReading.now()
     Task {
       var total: UInt64 = 0
@@ -223,15 +227,18 @@ final class DriveBreakdownModel: ObservableObject {
       if let result = message {
         let after = await ResourceReading.settled()
         let activeLanguage = AppLocalization.shared.language
-        message = .init(
+        let finalMessage = BlitzStatusMessage(
           text: result.text + " "
             + MeasuredResult.disk(.init(before: before, after: after), language: activeLanguage),
           tone: result.tone)
+        message = finalMessage
+        lastRemovalResult = .init(token: token, message: finalMessage)
       }
       busyID = nil
       removal = nil
       refreshRuntimes()
     }
+    return token
   }
 
   private struct Performed {
@@ -311,6 +318,12 @@ final class DriveBreakdownModel: ObservableObject {
 struct BlitzStatusMessage: Equatable {
   let text: String
   let tone: BlitzStatusTone
+}
+
+/// Associates a status message with the unique token of the operation that produced it.
+struct TaggedStatusMessage: Equatable {
+  let token: UUID
+  let message: BlitzStatusMessage
 }
 
 /// Where a removal batch is: the item being deleted, how many are done and what they freed so far.
@@ -417,9 +430,16 @@ enum DriveRemover {
           continue
         }
         let modified = Date(timeIntervalSince1970: TimeInterval(child.st_mtimespec.tv_sec))
-        if request.unit.minimumAge > 0, modified > cutoff {
-          outcome.skippedRecent += 1
-          continue
+        if request.unit.minimumAge > 0 {
+          let isRecent =
+            modified > cutoff
+            || (child.st_mode & S_IFMT == S_IFDIR
+              && directoryHasRecentDescendant(
+                at: path, device: child.st_dev, cutoff: cutoff))
+          if isRecent {
+            outcome.skippedRecent += 1
+            continue
+          }
         }
         do {
           try RemovalGate.remove(
@@ -433,6 +453,35 @@ enum DriveRemover {
       }
     }
     return outcome
+  }
+
+  /// Inspects descendants without following symlinks and fails closed if any nested entry is
+  /// unreadable, crosses devices, exceeds the recursion bound, or was modified after `cutoff`.
+  static func directoryHasRecentDescendant(
+    at directoryPath: String,
+    device: dev_t,
+    cutoff: Date,
+    depth: Int = 0
+  ) -> Bool {
+    guard depth < 64 else { return true }
+    guard let names = try? FileManager.default.contentsOfDirectory(atPath: directoryPath) else {
+      return true
+    }
+    for name in names {
+      let childPath = directoryPath + "/" + name
+      var info = stat()
+      guard lstat(childPath, &info) == 0, info.st_dev == device else { return true }
+      let modified = Date(timeIntervalSince1970: TimeInterval(info.st_mtimespec.tv_sec))
+      if modified > cutoff { return true }
+      if info.st_mode & S_IFMT == S_IFDIR {
+        if directoryHasRecentDescendant(
+          at: childPath, device: device, cutoff: cutoff, depth: depth + 1)
+        {
+          return true
+        }
+      }
+    }
+    return false
   }
 
   /// Top-level items under the roots that any of the user's processes has open; fails when lsof does.

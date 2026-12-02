@@ -7,6 +7,18 @@ enum AppBrand {
     Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
       ?? "Development"
   }
+  static var buildNumber: String? {
+    let raw = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+    guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty
+    else { return nil }
+    return trimmed
+  }
+  static var versionSummary: String {
+    if let buildNumber, buildNumber != version {
+      return "\(version) (\(buildNumber))"
+    }
+    return version
+  }
   static let accent = BlitzUI.mint
   static let bundleIdentifier = "com.blitzreels.BlitzClean"
   /// The local build installed beside the released app by `./scripts/install-dev.sh`.

@@ -41,6 +41,7 @@ rm -rf "$APP_DIR"
 mkdir -p "$CONTENTS_DIR/MacOS" "$CONTENTS_DIR/Resources" "$CONTENTS_DIR/Frameworks"
 cp "$BIN_DIR/BlitzClean" "$CONTENTS_DIR/MacOS/BlitzClean"
 ditto "$BIN_DIR/Sparkle.framework" "$CONTENTS_DIR/Frameworks/Sparkle.framework"
+cp "$ROOT_DIR/LICENSE" "$CONTENTS_DIR/Resources/BlitzClean-LICENSE.txt"
 cp "$ROOT_DIR/.build/artifacts/sparkle/Sparkle/LICENSE" "$CONTENTS_DIR/Resources/Sparkle-LICENSE.txt"
 cp "$ROOT_DIR/licenses/OrphanBar-LICENSE.txt" "$CONTENTS_DIR/Resources/OrphanBar-LICENSE.txt"
 if ! otool -l "$CONTENTS_DIR/MacOS/BlitzClean" | grep -q '@executable_path/../Frameworks'; then

@@ -16,6 +16,7 @@ struct BlitzOverviewView: View {
   @ObservedObject var drive: DriveBreakdownModel
   @ObservedObject var worktrees: DeveloperBrowserModel
   @ObservedObject var restarts: RestartReportModel
+  @ObservedObject var safeActions: OverviewSafeActionsModel
   @State private var pending: PendingProcessAction?
 
   private var models: DashboardAuditModel.Models {
@@ -33,6 +34,10 @@ struct BlitzOverviewView: View {
           monitor: monitor, memory: memory, processes: processes, recovery: recovery,
           navigation: navigation, storage: storage, drive: drive, history: history,
           worktrees: worktrees, restarts: restarts,
+          pending: $pending)
+        OverviewSafeActionsView(
+          model: safeActions, monitor: monitor, drive: drive, docker: docker, processes: processes,
+          coveredDriveUnitIDs: coveredDriveUnitIDs, runawayConsumerID: runawayConsumerID,
           pending: $pending)
         if audit.progress.startedAt == nil {
           Button(L10n.tr("Run a full checkup")) { audit.check(models) }
@@ -68,6 +73,19 @@ struct BlitzOverviewView: View {
           }, onCancel: { pending = nil })
       }
     }
+  }
+
+  private var coveredDriveUnitIDs: Set<String> {
+    OverviewProblems.diskCoveredUnitIDs(
+      diskAvailable: monitor.snapshot.diskAvailable, diskTotal: monitor.snapshot.diskTotal,
+      units: drive.breakdown?.units ?? [], protectedRuntimePaths: drive.protectedRuntimePaths)
+  }
+
+  private var runawayConsumerID: String? {
+    processes.consumers.filter {
+      $0.kind != .system && !$0.isPaused && $0.canSignal
+        && processes.activity.busy(.init(id: $0.id, now: .now)) >= ConsumerActivity.runawayAfter
+    }.max { $0.cpuPercent < $1.cpuPercent }?.id
   }
 
   private var findings: AuditFindings {

@@ -18,7 +18,7 @@
       "-j",
       "2",
       "--filter",
-      "LocalizationTests|MenuBarMonitoringTests|MeasuredResultTests|DashboardAuditTests|AppUpdateControllerTests|OverviewProblemTests|OverviewNameTests|OverviewBuilderTests|SidebarInsightTests|OldFilesTests|ResourceLeaderTests|LargeFileTests|BackgroundCostTests|PressurePublishingTests|Phase1And2Tests|AIThreadsTests|BackgroundLoadTests|DashboardRenderTests|StorageGuidanceTests|LeftoverProcessTests|SimulatorDeviceTests"
+      "AboutAndSafeActionsTests|DriveBreakdownTests|DockerStorageTests|LocalizationTests|MenuBarMonitoringTests|MeasuredResultTests|DashboardAuditTests|AppUpdateControllerTests|OverviewProblemTests|OverviewNameTests|OverviewBuilderTests|SidebarInsightTests|OldFilesTests|ResourceLeaderTests|LargeFileTests|BackgroundCostTests|PressurePublishingTests|Phase1And2Tests|AIThreadsTests|BackgroundLoadTests|DashboardRenderTests|StorageGuidanceTests|LeftoverProcessTests|SimulatorDeviceTests"
     ],
     [
       "plutil",
@@ -35,6 +35,6 @@
   "exclude": [
     "dist"
   ],
-  "diffContext": 0,
+  "diffContext": 5,
   "localWorkflow": null
 }

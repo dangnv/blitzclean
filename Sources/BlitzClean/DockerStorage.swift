@@ -138,10 +138,10 @@ struct DockerStorageService: Sendable {
     let errors = result.errors.trimmingCharacters(in: .whitespacesAndNewlines)
     let error = errors.isEmpty ? output : errors
     guard result.status == 0 else {
-      throw DockerStorageError.commandFailed(
-        error.isEmpty
-          ? "Docker did not complete the request (\(result.failure("docker") ?? "no answer")). Try again after opening Docker."
-          : error)
+      if error.isEmpty {
+        throw DockerStorageError.noAnswer(result.failure("docker") ?? "")
+      }
+      throw DockerStorageError.commandFailed(error)
     }
 
     return DockerCommandOutput(standardOutput: output)
@@ -155,8 +155,7 @@ enum DockerLocalEndpoint {
       url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
       !url.path.isEmpty, url.path != "/"
     else {
-      throw DockerStorageError.commandFailed(
-        "Docker cleanup requires a local Unix socket. Remote contexts are not supported.")
+      throw DockerStorageError.remoteEndpointUnsupported
     }
     return host
   }
@@ -188,18 +187,36 @@ struct DockerCommandOutput: Sendable {
 
 enum DockerStorageError: LocalizedError, Equatable {
   case notInstalled
+  case remoteEndpointUnsupported
+  case noAnswer(String)
   case commandFailed(String)
   case invalidOutput
 
-  var errorDescription: String? {
+  func localizedMessage(in language: AppLanguage = L10n.currentLanguage) -> String {
     switch self {
     case .notInstalled:
-      return "Docker CLI is not installed."
+      return L10n.tr("Docker CLI is not installed.", language: language)
+    case .remoteEndpointUnsupported:
+      return L10n.tr(
+        "Docker cleanup requires a local Unix socket. Remote contexts are not supported.",
+        language: language)
+    case .noAnswer(let detail):
+      let reason = detail.isEmpty ? L10n.tr("no answer", language: language) : detail
+      return L10n.format(
+        "Docker did not complete the request (%@). Try again after opening Docker.", reason,
+        language: language)
     case .commandFailed(let message):
-      return message.isEmpty ? "Docker Desktop is not available." : message
+      if message.isEmpty {
+        return L10n.tr("Docker Desktop is not available.", language: language)
+      }
+      return L10n.format("Docker error: %@", message, language: language)
     case .invalidOutput:
-      return "Docker returned an unreadable storage report."
+      return L10n.tr("Docker returned an unreadable storage report.", language: language)
     }
+  }
+
+  var errorDescription: String? {
+    localizedMessage(in: L10n.currentLanguage)
   }
 }
 
@@ -320,6 +337,7 @@ final class DockerStorageModel: ObservableObject {
   @Published private(set) var isCleaning = false
   @Published private(set) var errorMessage: String?
   @Published private(set) var cleanupMessage: String?
+  @Published private(set) var lastCleanupResult: TaggedStatusMessage?
 
   private let service = DockerStorageService()
   private var didStartRefresh = false
@@ -339,6 +357,14 @@ final class DockerStorageModel: ObservableObject {
     refresh()
   }
 
+  nonisolated static func formattedCleanupMessage(
+    reclaimed: UInt64, language: AppLanguage = L10n.currentLanguage
+  ) -> String {
+    L10n.format(
+      "Docker reported %@ reclaimed. Containers and volumes were preserved.",
+      ByteText.full(reclaimed), language: language)
+  }
+
   func refresh() {
     guard !isRefreshing, !isCleaning else {
       return
@@ -351,10 +377,11 @@ final class DockerStorageModel: ObservableObject {
 
     Task { [weak self] in
       let outcome = await Task.detached(priority: .utility) {
+        () -> Result<DockerStorageSnapshot, Error> in
         do {
-          return DockerStorageOutcome.success(try service.load())
+          return .success(try service.load())
         } catch {
-          return DockerStorageOutcome.failure(error.localizedDescription)
+          return .failure(error)
         }
       }.value
 
@@ -363,32 +390,40 @@ final class DockerStorageModel: ObservableObject {
       }
 
       isRefreshing = false
+      let activeLanguage = AppLocalization.shared.language
       switch outcome {
       case .success(let snapshot):
         self.snapshot = snapshot
         DockerStorageCache.save(snapshot)
-      case .failure(let message):
-        errorMessage = message
+      case .failure(let error):
+        if let dockerError = error as? DockerStorageError {
+          errorMessage = dockerError.localizedMessage(in: activeLanguage)
+        } else {
+          errorMessage = error.localizedDescription
+        }
       }
     }
   }
 
-  func cleanRebuildable() {
+  @discardableResult
+  func cleanRebuildable() -> UUID? {
     guard !isCleaning, !isRefreshing else {
-      return
+      return nil
     }
 
+    let token = UUID()
     isCleaning = true
     cleanupMessage = nil
     errorMessage = nil
+    lastCleanupResult = nil
     let service = service
 
     Task { [weak self] in
-      let outcome = await Task.detached(priority: .utility) {
+      let outcome = await Task.detached(priority: .utility) { () -> Result<String, Error> in
         do {
-          return DockerCleanupOutcome.success(try service.cleanRebuildable())
+          return .success(try service.cleanRebuildable())
         } catch {
-          return DockerCleanupOutcome.failure(error.localizedDescription)
+          return .failure(error)
         }
       }.value
 
@@ -397,6 +432,7 @@ final class DockerStorageModel: ObservableObject {
       }
 
       isCleaning = false
+      let activeLanguage = AppLocalization.shared.language
       switch outcome {
       case .success(let output):
         let reclaimed = output.components(separatedBy: "\n").filter {
@@ -406,13 +442,22 @@ final class DockerStorageModel: ObservableObject {
           DockerByteParser.bytes($0.replacingOccurrences(of: "Total reclaimed space:", with: ""))
         }
         .reduce(0, +)
-        cleanupMessage =
-          "Docker reported \(ByteText.full(reclaimed)) reclaimed. Containers and volumes were preserved."
+        let text = Self.formattedCleanupMessage(reclaimed: reclaimed, language: activeLanguage)
+        cleanupMessage = text
+        lastCleanupResult = .init(token: token, message: .init(text: text, tone: .good))
         refresh()
-      case .failure(let message):
-        errorMessage = message
+      case .failure(let error):
+        let text: String
+        if let dockerError = error as? DockerStorageError {
+          text = dockerError.localizedMessage(in: activeLanguage)
+        } else {
+          text = error.localizedDescription
+        }
+        errorMessage = text
+        lastCleanupResult = .init(token: token, message: .init(text: text, tone: .warning))
       }
     }
+    return token
   }
 }
 

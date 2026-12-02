@@ -10,6 +10,7 @@ enum CleanPage: String, CaseIterable, Identifiable {
   case projects = "Projects"
   case advisor = "AI Advisor"
   case settings = "Settings"
+  case about = "About Us"
   var id: Self { self }
   var localizedTitle: String { L10n.tr(rawValue) }
   var symbol: String {
@@ -22,6 +23,7 @@ enum CleanPage: String, CaseIterable, Identifiable {
     case .projects: "folder"
     case .advisor: "sparkles"
     case .settings: "gearshape"
+    case .about: "info.circle"
     }
   }
 
@@ -131,6 +133,7 @@ struct DashboardServices {
 struct BlitzDashboardView: View {
   @StateObject private var audit = DashboardAuditModel()
   @StateObject private var advisor = AIAdvisorModel()
+  @StateObject private var safeActions = OverviewSafeActionsModel()
   @ObservedObject private var localization = AppLocalization.shared
   @ObservedObject var monitor: SystemMonitor
   @ObservedObject var memory: MemoryRescueModel
@@ -196,7 +199,8 @@ struct BlitzDashboardView: View {
         monitor: monitor, memory: memory, repeats: storage.repeats, processes: processes,
         recovery: services.recovery, navigation: navigation, cleanup: cleanup,
         history: storage.overview, storage: storage, docker: services.docker, audit: audit,
-        drive: storage.drive, worktrees: developerBrowser, restarts: services.restarts)
+        drive: storage.drive, worktrees: developerBrowser, restarts: services.restarts,
+        safeActions: safeActions)
     case .memory: MemoryControlView(monitor: monitor, model: memory, processes: processes)
     case .cpu: CPUControlView(monitor: monitor, processes: processes, memory: memory)
     case .storage:
@@ -213,7 +217,10 @@ struct BlitzDashboardView: View {
     case .settings:
       BlitzSettingsView(
         memory: memory, launchAtLogin: services.launchAtLogin, storage: storage,
-        recovery: services.recovery, permissions: services.permissions, updates: services.updates)
+        recovery: services.recovery, permissions: services.permissions, updates: services.updates,
+        onOpenAbout: { navigation.page = .about })
+    case .about:
+      AboutView()
     }
   }
 
@@ -269,6 +276,7 @@ private struct BlitzSidebar: View {
       }
       Spacer(minLength: 16)
       item(.settings, shortcut: nil, insight: nil)
+      item(.about, shortcut: nil, insight: nil)
     }
     .padding(.horizontal, 12)
     .padding(.bottom, 14)

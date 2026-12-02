@@ -1566,5 +1566,97 @@ enum LocalizationCatalogVI {
     "%@ is still open. Answer its save dialog, or use Force Quit.":
       "%@ vẫn đang mở. Hãy xử lý hộp thoại lưu hoặc dùng Buộc thoát.",
     "%@ quit · available memory %@": "Đã thoát %@ · RAM trống %@",
+
+    // MARK: - About Us & Đmobi Brand
+    "About Us": "Về chúng tôi",
+    "About Us…": "Về chúng tôi…",
+    "About BlitzClean": "Giới thiệu BlitzClean",
+    "%@ (%@)": "%@ (%@)",
+    "%@ %@ · %@ (%@) · Licenses": "%@ %@ · %@ (%@) · Bản quyền & Giấy phép",
+    "Version %@": "Phiên bản %@",
+    "%@ · %@ · Local-first Mac utility": "%@ · %@ · Công cụ Mac chạy cục bộ",
+    "Copy version info": "Sao chép thông tin",
+    "Copied": "Đã sao chép",
+    "Copy app version and macOS environment for support.":
+      "Sao chép phiên bản ứng dụng và môi trường macOS để gửi hỗ trợ.",
+    "Monitoring and cleanup run locally on your Mac. Optional AI Advisor diagnosis sends only your question and a sanitized system summary to your chosen provider.":
+      "Theo dõi và dọn dẹp chạy hoàn toàn cục bộ trên máy Mac của bạn. Chẩn đoán AI (tùy chọn) chỉ gửi câu hỏi và bản tóm tắt hệ thống đã lọc dữ liệu nhạy cảm tới nhà cung cấp bạn chọn.",
+    "Building & publishing applied AI and practical software products across macOS, Mobile, Smart TV, and Web.":
+      "Nghiên cứu, phát triển và xuất bản sản phẩm phần mềm & AI ứng dụng trên macOS, Mobile, Smart TV và Web.",
+    "© %d %@ (%@). All rights reserved.": "© %d %@ (%@). Bảo lưu mọi quyền.",
+    "Est. %d": "Thành lập %d",
+    "%@ · Tax ID %@": "%@ · MST %@",
+    "Official website": "Website chính thức",
+    "Visit": "Truy cập",
+    "Contact & support": "Liên hệ & hỗ trợ",
+    "Copy": "Sao chép",
+    "Email": "Gửi email",
+    "More from Đmobi": "Sản phẩm khác của Đmobi",
+    "Proprietary AI & cross-platform products": "Sản phẩm AI & đa nền tảng do Đmobi phát triển",
+    "Copyright & licenses": "Bản quyền & giấy phép",
+    "Built and customized by Đmobi on open-source MIT foundations. Original license notices and attributions are preserved below.":
+      "Được phát triển và tùy biến bởi Đmobi trên nền mã nguồn mở MIT. Các thông báo bản quyền và ghi nhận nguồn gốc được giữ đầy đủ bên dưới.",
+    "Open-source acknowledgments": "Ghi nhận mã nguồn mở",
+    "View license": "Xem giấy phép",
+    "Hide license": "Ẩn giấy phép",
+    "Vietnam (QR)": "Việt Nam (QR)",
+    "International (PayPal)": "Quốc tế (PayPal)",
+    "Support Đmobi": "Ủng hộ Đmobi",
+    "BlitzClean is free to use. If it saves you time, you can support ongoing development.":
+      "BlitzClean miễn phí sử dụng. Nếu ứng dụng hữu ích, bạn có thể ủng hộ đội ngũ Đmobi tiếp tục phát triển.",
+    "Donation method": "Phương thức ủng hộ",
+    "Vietnam bank QR code": "Mã QR ngân hàng Việt Nam",
+    "Loading QR…": "Đang tải mã QR…",
+    "QR unavailable offline": "Chưa tải được mã QR",
+    "Retry": "Thử lại",
+    "Scan with any Vietnamese banking app": "Quét bằng ứng dụng ngân hàng Việt Nam",
+    "Bank": "Ngân hàng",
+    "Account holder": "Chủ tài khoản",
+    "Account number": "Số tài khoản",
+    "Transfer note": "Nội dung chuyển khoản",
+    "International donation via PayPal": "Ủng hộ quốc tế qua PayPal",
+    "Opens PayPal securely in your browser.": "Mở trang PayPal an toàn trên trình duyệt của bạn.",
+    "Donate via PayPal": "Ủng hộ qua PayPal",
+
+    // MARK: - Overview Safe Quick Actions
+    "Safe quick actions": "Có thể làm ngay & an toàn",
+    "Safe to run right now · no personal files touched":
+      "Chạy ngay an toàn · không đụng tệp cá nhân",
+    "%@ · Apps, data and iOS runtimes stay untouched.":
+      "%@ · Ứng dụng, dữ liệu và iOS runtime được giữ nguyên.",
+    "%d booted": "%d đang bật",
+    "Up to %@": "Tối đa %@",
+    "%d folders": "%d thư mục",
+    "Clean rebuildable caches": "Dọn bộ nhớ đệm có thể tạo lại",
+    "%@ · Open and recent files are kept.": "%@ · Tệp đang mở và mới dùng được giữ lại.",
+    "Clean…": "Dọn…",
+    "Prune Docker build cache & dangling images": "Dọn cache build & image dư của Docker",
+    "Containers, volumes and tagged images stay untouched.":
+      "Container, volume và image đã gắn tag được giữ nguyên.",
+    "%@ · Stops Spotlight from re-indexing caches.":
+      "%@ · Ngăn Spotlight liên tục quét lại thư mục cache.",
+    "Run %@ in background": "Chuyển %@ sang chạy nền",
+    "Lowers CPU priority so your apps stay responsive · reversible anytime.":
+      "Hạ mức ưu tiên CPU để ứng dụng khác mượt hơn · có thể hoàn tác bất cứ lúc nào.",
+    "Could not read Simulator status. Refresh to retry.":
+      "Không đọc được trạng thái Simulator. Bấm Làm mới để thử lại.",
+    "Could not shut down booted simulators. Check Simulator or refresh.":
+      "Không thể tắt trình giả lập đang bật. Hãy kiểm tra Simulator hoặc làm mới.",
+    "Shut down 1 simulator (%@).": "Đã tắt 1 trình giả lập (%@).",
+    "Shut down %d simulators (%@).": "Đã tắt %d trình giả lập (%@).",
+    "Shut down %d simulators (%@); %d could not be shut down.":
+      "Đã tắt %d trình giả lập (%@); %d thiết bị chưa tắt được.",
+    "Docker reported %@ reclaimed. Containers and volumes were preserved.":
+      "Docker đã giải phóng %@. Container và volume được giữ nguyên.",
+    "Docker CLI is not installed.": "Chưa cài đặt Docker CLI.",
+    "Docker cleanup requires a local Unix socket. Remote contexts are not supported.":
+      "Dọn Docker yêu cầu Unix socket cục bộ. Không hỗ trợ context từ xa.",
+    "Docker did not complete the request (%@). Try again after opening Docker.":
+      "Docker không hoàn tất yêu cầu (%@). Hãy mở Docker rồi thử lại.",
+    "no answer": "không phản hồi",
+    "Docker Desktop is not available.": "Docker Desktop hiện không khả dụng.",
+    "Docker error: %@": "Lỗi Docker: %@",
+    "Docker returned an unreadable storage report.":
+      "Docker trả về báo cáo dung lượng không đọc được.",
   ]
 }
