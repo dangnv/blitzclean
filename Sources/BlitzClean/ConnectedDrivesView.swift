@@ -101,49 +101,54 @@ struct ConnectedDrivesView: View {
           emptyState
           LazyVGrid(columns: [GridItem(.adaptive(minimum: 290), spacing: 12)], spacing: 12) {
             ForEach(visible) { drive in
-              VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                  Label(
-                    drive.name, systemImage: drive.internalDisk ? "internaldrive" : "externaldrive"
-                  )
-                  .font(BlitzType.headline).lineLimit(1).truncationMode(.middle).help(drive.path)
-                  Spacer()
-                  if drive.total > 0 {
-                    Text("\(ByteText.capacity(drive.total)) total").font(BlitzType.caption)
-                      .foregroundStyle(BlitzUI.secondaryText).fixedSize()
-                  }
-                }
-                if let used = drive.usedBytes {
-                  Button {
-                    open(.init(drive: drive, action: .breakdown))
-                  } label: {
-                    HStack(spacing: 22) {
-                      DriveCapacityRing(drive: drive, used: used, compact: false)
-                      VStack(alignment: .leading, spacing: 10) {
-                        amount((used, "Used", DriveCapacityRing.usedColor))
-                        amount((drive.available, "Free", BlitzUI.mint))
-                      }
-                      Spacer(minLength: 0)
-                      BlitzChevron()
-                    }.padding(.vertical, 2).contentShape(Rectangle())
-                  }.buttonStyle(.plain).blitzPointingHand()
-                    .accessibilityLabel("Analyze " + drive.name)
-                    .accessibilityValue(
-                      ByteText.capacity(used) + " used, " + ByteText.capacity(drive.available)
-                        + " free"
-                    )
-                    .help("See what uses space on " + drive.name)
-                } else {
-                  Text("Capacity unavailable").font(BlitzType.body)
-                }
-                BlitzRowDivider(leading: 0)
-                HStack(spacing: 8) { actions(drive) }
-              }.blitzCard(padding: 16)
+              driveCard(drive)
             }
           }
         }
       }
     }.task { inventory.refresh() }
+  }
+
+  private func driveCard(_ drive: StorageDrive) -> some View {
+    VStack(alignment: .leading, spacing: 14) {
+      HStack {
+        Label(drive.name, systemImage: drive.internalDisk ? "internaldrive" : "externaldrive")
+          .font(BlitzType.headline).lineLimit(1).truncationMode(.middle).help(drive.path)
+        Spacer()
+        if drive.total > 0 {
+          Text("\(ByteText.capacity(drive.total)) total").font(BlitzType.caption)
+            .foregroundStyle(BlitzUI.secondaryText).fixedSize()
+        }
+      }
+      if let used = drive.usedBytes {
+        driveBreakdownButton(drive: drive, used: used)
+      } else {
+        Text("Capacity unavailable").font(BlitzType.body)
+      }
+      BlitzRowDivider(leading: 0)
+      HStack(spacing: 8) { actions(drive) }
+    }.blitzCard(padding: 16)
+  }
+
+  private func driveBreakdownButton(drive: StorageDrive, used: UInt64) -> some View {
+    let summary =
+      ByteText.capacity(used) + " used, " + ByteText.capacity(drive.available) + " free"
+    return Button {
+      open(.init(drive: drive, action: .breakdown))
+    } label: {
+      HStack(spacing: 22) {
+        DriveCapacityRing(drive: drive, used: used, compact: false)
+        VStack(alignment: .leading, spacing: 10) {
+          amount((used, "Used", DriveCapacityRing.usedColor))
+          amount((drive.available, "Free", BlitzUI.mint))
+        }
+        Spacer(minLength: 0)
+        BlitzChevron()
+      }.padding(.vertical, 2).contentShape(Rectangle())
+    }.buttonStyle(.plain).blitzPointingHand()
+      .accessibilityLabel("Analyze " + drive.name)
+      .accessibilityValue(summary)
+      .help("See what uses space on " + drive.name)
   }
 
   private func ring(_ input: (drive: StorageDrive, used: UInt64)) -> some View {

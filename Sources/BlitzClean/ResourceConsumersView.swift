@@ -75,10 +75,23 @@ struct ConsumerCommands {
     }
   }
 
+  func smartRestart(_ app: MemoryApp, consumerID: String) {
+    guard !processes.actingConsumers.contains(consumerID) else { return }
+    processes.setActingConsumer(consumerID, active: true)
+    Task {
+      let outcome = await SmartRestart.restart(app: app)
+      processes.setActingConsumer(consumerID, active: false)
+      processes.report(outcome.message)
+      memory.refresh()
+      processes.refresh()
+    }
+  }
+
   func isBusy(_ consumer: ResourceConsumer) -> Bool {
     if let id = consumer.threadID { return processes.stoppingThreads.contains(id) }
+    if processes.actingConsumers.contains(consumer.id) { return true }
     if let app = app(consumer)?.app { return memory.isActing(on: app) }
-    return processes.actingConsumers.contains(consumer.id)
+    return false
   }
 }
 
@@ -267,6 +280,17 @@ struct ConsumerRow: View {
             }))
       }
     } else if let app = candidate?.app, app.isTerminationEligible {
+      Button("Smart Restart") {
+        onConfirm(
+          .init(
+            title: "Restart \(app.name) cleanly?",
+            message:
+              "\(app.name) · \(ByteText.full(consumer.memoryBytes))\n\n"
+              + "Quits \(app.name) gracefully and reopens it to reclaim leaked memory. "
+              + "For Google Chrome, automation instances stay untouched and stale locks are cleared.",
+            confirmTitle: "Restart",
+            perform: { commands.smartRestart(app, consumerID: consumer.id) }))
+      }
       Button("Force Quit…", role: .destructive) {
         onConfirm(
           .init(

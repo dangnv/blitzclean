@@ -1,15 +1,14 @@
 # Privacy and permissions
 
-BlitzClean runs locally, without a telemetry SDK, account service, or remote AI inference.
-App and process names, folder paths, and local history stay on your Mac unless you choose to share them.
+BlitzClean runs locally without a telemetry SDK or account service.
+App and process names, folder paths, and local history stay on your Mac unless you explicitly run the optional on-demand AI Advisor.
 
 ## Network
 
-The only network request is the update check in release builds from 1.3.0. Once a day, and when you choose
-Check for updates, Sparkle fetches `appcast.xml` from GitHub Releases. The request carries the app and Sparkle
-versions in its user agent; no system profile, identifier, or usage data is sent. A found update downloads from
-GitHub and installs only if its EdDSA signature matches the key built into the app.
-Turn off automatic checks in Settings > Updates. Development builds have no feed and make no request.
+- **Updates:** In release builds from 1.3.0, Sparkle fetches `appcast.xml` from GitHub Releases once a day and when you choose Check for updates. The request carries the app and Sparkle versions in its user agent; no system profile, identifier, or usage data is sent. Turn off automatic checks in Settings > Updates. Development builds have no feed and make no request.
+- **Optional AI Advisor (on-demand only):** No data is sent in the background. Only when you explicitly click **Diagnose** in the AI Advisor page does BlitzClean transmit your question and a sanitized summary (CPU, RAM/swap/load averages, disk free/total, top app/workload categories, opaque AI session IDs and tool names without conversation titles, leftover executable names and PIDs, background VM/service summaries, and booted simulator names). Environment variables, conversation titles, and raw command arguments are excluded.
+  - **BYOK Cloud APIs (OpenAI, Anthropic, Gemini):** Requests go directly from your Mac to your configured API endpoint. API keys are stored in your macOS Keychain (`com.blitzreels.BlitzClean.aiAdvisor`), never in `UserDefaults` or plaintext files.
+  - **Local CLI mode (`claude`):** Invokes your already-authenticated Claude CLI in an isolated empty directory with an empty tool set (`--tools ""`), strict MCP disabled, settings and slash commands disabled (`--setting-sources ""`, `--disable-slash-commands`), auto-memory disabled (`CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`), custom `--system-prompt`, and a minimal sanitized environment. The CLI itself still sends the sanitized prompt to its configured remote inference provider under your CLI account.
 
 ## Local data
 

@@ -6,6 +6,8 @@ enum AITool: String, Equatable, Sendable {
   case codexCLI
   case codexDesktop
   case cursorAgent
+  case antigravity
+  case geminiCLI
   case otherAgent
 
   var title: String {
@@ -14,6 +16,8 @@ enum AITool: String, Equatable, Sendable {
     case .codexCLI: "Codex CLI"
     case .codexDesktop: "Codex workers"
     case .cursorAgent: "Cursor agent"
+    case .antigravity: "Antigravity"
+    case .geminiCLI: "Gemini CLI"
     case .otherAgent: "AI agent"
     }
   }
@@ -23,6 +27,8 @@ enum AITool: String, Equatable, Sendable {
     case .claudeCode: "Claude"
     case .codexCLI, .codexDesktop: "Codex"
     case .cursorAgent: "Cursor"
+    case .antigravity: "Antigravity"
+    case .geminiCLI: nil
     case .otherAgent: nil
     }
   }
@@ -83,7 +89,7 @@ struct AIThreadInput: Sendable {
 enum AIThreadGrouping {
   static let clusterGap: TimeInterval = 10
   private static let agentNames: Set<String> = [
-    "gemini", "aider", "droid", "opencode", "amp", "copilot", "goose", "cline", "kiro", "jules",
+    "aider", "droid", "opencode", "amp", "copilot", "goose", "cline", "kiro", "jules",
     "qwen", "crush",
   ]
 
@@ -142,6 +148,13 @@ enum AIThreadGrouping {
       return arguments.contains(" exec-server") ? .ignored : .root(.codexCLI)
     case "cursor-agent":
       return .root(.cursorAgent)
+    case "gemini":
+      return .root(.geminiCLI)
+    case "agy":
+      return .root(.antigravity)
+    case "language_server":
+      return arguments.contains("--override_ide_name antigravity")
+        || arguments.contains("/Antigravity.app/") ? .root(.antigravity) : nil
     default:
       return agentNames.contains(name) ? .root(.otherAgent) : nil
     }

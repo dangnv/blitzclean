@@ -4,6 +4,7 @@ struct BackgroundLoadSection: View {
   @ObservedObject var model: BackgroundLoadModel
   let resources: [ResourceProcess]
   let onConfirm: (PendingProcessAction) -> Void
+  var onRefresh: (() -> Void)? = nil
 
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
@@ -64,6 +65,27 @@ struct BackgroundLoadSection: View {
       } label: {
         BlitzActionLabel(title: "Turn Off")
       }.blitzButton(.secondary).controlSize(.small)
+    case .stopVM(let name):
+      let stopping = model.stoppingVMs.contains(name)
+      Button {
+        onConfirm(
+          .init(
+            title: "Stop Multipass VM \(name)?",
+            message:
+              "\(finding.title) · \(finding.value ?? "VM")\n\n"
+              + "Runs multipass stop \(name) to shut down the VM cleanly and release its memory. "
+              + "Your VM disk and files stay intact.",
+            confirmTitle: "Stop VM",
+            perform: { perform(finding) }))
+      } label: {
+        BlitzActionLabel(title: stopping ? "Stopping…" : "Stop")
+      }.blitzButton(.secondary).controlSize(.small).disabled(stopping)
+    case .excludeSpotlightCaches:
+      Button {
+        perform(finding)
+      } label: {
+        BlitzActionLabel(title: "Exclude")
+      }.blitzButton(.secondary).controlSize(.small)
     case .quit:
       Button {
         perform(finding)
@@ -80,6 +102,7 @@ struct BackgroundLoadSection: View {
 
   private func perform(_ finding: BackgroundFinding) {
     guard let action = finding.action else { return }
-    model.perform(.init(action: action, title: finding.title, resources: resources))
+    model.perform(
+      .init(action: action, title: finding.title, resources: resources, onRefresh: onRefresh))
   }
 }

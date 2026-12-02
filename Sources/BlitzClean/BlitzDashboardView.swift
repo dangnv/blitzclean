@@ -8,6 +8,7 @@ enum CleanPage: String, CaseIterable, Identifiable {
   case storage = "Storage"
   case recovery = "Revive apps"
   case projects = "Projects"
+  case advisor = "AI Advisor"
   case settings = "Settings"
   var id: Self { self }
   var symbol: String {
@@ -18,16 +19,17 @@ enum CleanPage: String, CaseIterable, Identifiable {
     case .storage: "internaldrive"
     case .recovery: "waveform.path.ecg"
     case .projects: "folder"
+    case .advisor: "sparkles"
     case .settings: "gearshape"
     }
   }
 
   /// Filled glyph for the sidebar squircle.
   var tileSymbol: String {
-    self == .recovery ? "waveform.path.ecg" : symbol + ".fill"
+    (self == .recovery || self == .advisor) ? symbol : symbol + ".fill"
   }
 
-  static let main: [Self] = [.overview, .memory, .cpu, .storage, .recovery, .projects]
+  static let main: [Self] = [.overview, .memory, .cpu, .storage, .recovery, .projects, .advisor]
 
   static func destination(for window: String) -> Self? {
     switch window {
@@ -125,6 +127,7 @@ struct DashboardServices {
 
 struct BlitzDashboardView: View {
   @StateObject private var audit = DashboardAuditModel()
+  @StateObject private var advisor = AIAdvisorModel()
   @ObservedObject var monitor: SystemMonitor
   @ObservedObject var memory: MemoryRescueModel
   @ObservedObject var cleanup: QuickCleanModel
@@ -199,6 +202,8 @@ struct BlitzDashboardView: View {
       AppRecoveryView(memory: memory, model: services.recovery)
     case .projects:
       WorkspaceProjectsView(processes: processes, controller: workspaces, monitor: monitor)
+    case .advisor:
+      AIAdvisorView(model: advisor, monitor: monitor, memory: memory, processes: processes)
     case .settings:
       BlitzSettingsView(
         memory: memory, launchAtLogin: services.launchAtLogin, storage: storage,

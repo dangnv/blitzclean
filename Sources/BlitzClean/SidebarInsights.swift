@@ -65,6 +65,7 @@ enum SidebarInsights {
           : "\(projects) running · \(ByteText.compact(bytes))",
         tone: .muted)
     }
+    result[.advisor] = .init(text: "On-demand HITL", tone: .muted)
     return result
   }
 

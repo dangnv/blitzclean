@@ -87,7 +87,8 @@ struct MemoryControlView: View {
             return .init(title: commands.stopTitle(consumer)) { commands.stop(consumer) }
           })
         BackgroundLoadSection(
-          model: background, resources: processes.resources, onConfirm: { pending = $0 })
+          model: background, resources: processes.resources, onConfirm: { pending = $0 },
+          onRefresh: { processes.refresh() })
         pressureSection
       }.padding(BlitzUI.pagePadding)
     }

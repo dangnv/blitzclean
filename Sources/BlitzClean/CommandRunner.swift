@@ -7,6 +7,7 @@ enum CommandRunner {
   struct Environment: Sendable {
     let set: [String: String]
     let removed: [String]
+    var clearInherited: Bool = false
 
     static let inherited = Self(set: [:], removed: [])
     static let noninteractive = Self(
@@ -20,6 +21,7 @@ enum CommandRunner {
     let maximumBytes: Int
     let input: Data?
     let environment: Environment
+    var currentDirectory: String? = nil
   }
 
   enum Ending: Equatable, Sendable {
@@ -49,10 +51,13 @@ enum CommandRunner {
     let input = request.input == nil ? nil : Pipe()
     process.executableURL = URL(fileURLWithPath: request.executable)
     process.arguments = request.arguments
+    if let dir = request.currentDirectory {
+      process.currentDirectoryURL = URL(fileURLWithPath: dir)
+    }
     process.standardInput = input ?? FileHandle.nullDevice
     process.standardOutput = output
     process.standardError = errors
-    var environment = ProcessInfo.processInfo.environment
+    var environment = request.environment.clearInherited ? [:] : ProcessInfo.processInfo.environment
     environment.merge(request.environment.set) { $1 }
     for key in request.environment.removed { environment.removeValue(forKey: key) }
     process.environment = environment

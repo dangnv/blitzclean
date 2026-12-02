@@ -18,6 +18,14 @@ final class DevProcessModel: ObservableObject {
   @Published private(set) var backgrounded: Set<String> = []
   @Published private(set) var actingConsumers: Set<String> = []
   @Published private(set) var consumerMessage: String?
+
+  func setActingConsumer(_ id: String, active: Bool) {
+    if active {
+      actingConsumers.insert(id)
+    } else {
+      actingConsumers.remove(id)
+    }
+  }
   private var identities: [Int32: DevProcessIdentity] = [:]
   @Published private(set) var isRefreshing = false
   /// Set when an action asks for a refresh while one is running; that scan started before the

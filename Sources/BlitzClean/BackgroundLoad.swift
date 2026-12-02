@@ -7,7 +7,8 @@ import Foundation
 /// these held several GB beside the builds that restarted this Mac, and none of them showed up as a project.
 struct BackgroundFinding: Identifiable, Equatable, Sendable {
   enum Kind: Int, Comparable, Sendable {
-    case memoryCleaner, virtualMachine, loginService, failingJob, agentTools, diskWriter
+    case memoryCleaner, virtualMachine, spotlightIndex, loginService, failingJob, agentTools,
+      diskWriter
 
     static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
 
@@ -15,6 +16,7 @@ struct BackgroundFinding: Identifiable, Equatable, Sendable {
       switch self {
       case .memoryCleaner: "wand.and.stars"
       case .virtualMachine: "shippingbox"
+      case .spotlightIndex: "magnifyingglass.circle"
       case .loginService: "arrow.clockwise.circle"
       case .failingJob: "exclamationmark.arrow.circlepath"
       case .agentTools: "square.stack.3d.up"
@@ -25,6 +27,8 @@ struct BackgroundFinding: Identifiable, Equatable, Sendable {
 
   enum Action: Equatable, Sendable {
     case turnOff(LaunchService)
+    case stopVM(String)
+    case excludeSpotlightCaches([String])
     case quit(Int32)
     case reveal(String)
   }
@@ -135,6 +139,28 @@ enum BackgroundLoadParser {
       return line.dropFirst(input.key.count).trimmingCharacters(in: .whitespaces)
     }
     return nil
+  }
+
+  /// Extracts a Multipass VM instance name from QEMU command-line arguments.
+  static func multipassVMName(_ arguments: String) -> String? {
+    let markers = [
+      "/multipassd/qemu/vault/instances/",
+      "/multipassd/vault/instances/",
+    ]
+    for marker in markers {
+      guard let range = arguments.range(of: marker) else { continue }
+      let tail = arguments[range.upperBound...]
+      let name = String(tail.prefix { $0 != "/" && !$0.isWhitespace })
+      if isValidVMName(name) { return name }
+    }
+    return nil
+  }
+
+  static func isValidVMName(_ name: String) -> Bool {
+    guard let first = name.first, first.isASCII, first.isLetter || first.isNumber,
+      name.count <= 64
+    else { return false }
+    return name.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
   }
 
   /// Names a tool server by what it runs, so copies started by different sessions group together:
@@ -267,6 +293,40 @@ enum BackgroundLoadRules {
     }
   }
 
+  static let spotlightCacheSubpaths = [
+    ".gradle",
+    "Library/Developer/CoreSimulator",
+    ".npm",
+    ".cache",
+  ]
+
+  static func unexcludedSpotlightCaches(home: String) -> [String] {
+    let fm = FileManager.default
+    return spotlightCacheSubpaths.compactMap { sub in
+      let dir = home + "/" + sub
+      var isDir: ObjCBool = false
+      guard fm.fileExists(atPath: dir, isDirectory: &isDir), isDir.boolValue else { return nil }
+      let marker = dir + "/.metadata_never_index"
+      return fm.fileExists(atPath: marker) ? nil : dir
+    }
+  }
+
+  static func spotlightFinding(resources: [ResourceProcess], home: String) -> BackgroundFinding? {
+    let spotlightNames = Set(["mds", "mds_stores", "mdworker_shared", "mdworker"])
+    let workers = resources.filter { spotlightNames.contains($0.name) }
+    let cpu = workers.reduce(0.0) { $0 + $1.cpuPercent }
+    let bytes = workers.reduce(UInt64(0)) { $0 + ($1.memoryBytes ?? 0) }
+    let unexcluded = unexcludedSpotlightCaches(home: home)
+    guard !unexcluded.isEmpty, cpu >= 20 || workers.count >= 4 else { return nil }
+    let shortNames = unexcluded.map { $0.replacingOccurrences(of: home + "/", with: "~/") }
+    return BackgroundFinding(
+      id: "spotlight:caches", kind: .spotlightIndex, title: "Spotlight indexing dev caches",
+      detail:
+        "\(workers.count) workers (\(Int(cpu.rounded()))% CPU) · exclude \(shortNames.joined(separator: ", "))",
+      value: bytes > 0 ? ByteText.compact(bytes) : "\(Int(cpu.rounded()))% CPU",
+      bytes: bytes, action: .excludeSpotlightCaches(unexcluded))
+  }
+
   static func ordered(_ findings: [BackgroundFinding]) -> [BackgroundFinding] {
     findings.sorted { left, right in
       left.kind != right.kind ? left.kind < right.kind : left.bytes > right.bytes
@@ -306,16 +366,46 @@ enum BackgroundLoadScanner {
       }
     }
 
+    let psOutput = CommandRunner.run(
+      .init(
+        executable: "/bin/ps", arguments: ["-axwwo", "pid=,rss=,args="], timeout: 8,
+        maximumBytes: 8 * 1_024 * 1_024, input: nil, environment: .inherited)
+    ).text
+    let allProcesses = Self.parseAllProcesses(psOutput)
+    let commands = Dictionary(
+      allProcesses.map { ($0.pid, $0.arguments) }, uniquingKeysWith: { a, _ in a })
+
+    var seenVMPIDs = Set<Int32>()
     for resource in input.resources
     where resource.executable.contains("Virtualization.VirtualMachine")
       || resource.name.hasPrefix("qemu-system")
     {
+      seenVMPIDs.insert(resource.id)
       let bytes = resource.memoryBytes ?? 0
+      let vmName = commands[resource.id].flatMap(BackgroundLoadParser.multipassVMName)
+      let title = vmName.map { "Multipass VM · \($0)" } ?? "Virtual machine"
+      let detail =
+        if let vmName {
+          "Holds its memory until stopped · multipass stop \(vmName)"
+        } else {
+          "Holds its memory until stopped · \(resource.owner)"
+        }
       findings.append(
         .init(
-          id: "vm:\(resource.id)", kind: .virtualMachine, title: "Virtual machine",
-          detail: "Holds its memory until stopped · \(resource.owner)",
-          value: ByteText.compact(bytes), bytes: bytes, action: nil))
+          id: "vm:\(resource.id)", kind: .virtualMachine, title: title,
+          detail: detail, value: ByteText.compact(bytes), bytes: bytes,
+          action: vmName.map { .stopVM($0) }))
+    }
+
+    // Multipass QEMU VMs typically run as root, outside current-UID input.resources.
+    findings += Self.multipassVMFindings(
+      fromAllProcesses: allProcesses, excludingPIDs: seenVMPIDs,
+      footprintLookup: { ProcessFootprint.bytes($0) })
+
+    if let spotlight = BackgroundLoadRules.spotlightFinding(
+      resources: input.resources, home: input.home)
+    {
+      findings.append(spotlight)
     }
 
     for app in NSWorkspace.shared.runningApplications {
@@ -330,13 +420,6 @@ enum BackgroundLoadScanner {
           value: nil, bytes: 0, action: .quit(app.processIdentifier)))
     }
 
-    let commands = Dictionary(
-      (RegrowActivity.parse(
-        CommandRunner.run(
-          .init(
-            executable: "/bin/ps", arguments: ["-axwwo", "pid=,args="], timeout: 8,
-            maximumBytes: 8 * 1_024 * 1_024, input: nil, environment: .inherited)
-        ).text) ?? []).map { ($0.processID, $0.arguments) }, uniquingKeysWith: { a, _ in a })
     let children = Dictionary(grouping: input.resources, by: \.parentProcessID)
     func subtreeBytes(_ root: ResourceProcess) -> UInt64 {
       (root.memoryBytes ?? 0) + children[root.id, default: []].reduce(0) { $0 + subtreeBytes($1) }
@@ -372,6 +455,47 @@ enum BackgroundLoadScanner {
     findings += BackgroundLoadRules.diskWriters(.init(reports: reports))
     return BackgroundLoadRules.ordered(findings)
   }
+
+  struct ProcessRow: Equatable, Sendable {
+    let pid: Int32
+    let rssKilobytes: UInt64
+    let arguments: String
+  }
+
+  static func parseAllProcesses(_ psOutput: String) -> [ProcessRow] {
+    var rows: [ProcessRow] = []
+    for line in psOutput.split(separator: "\n") {
+      let trimmed = line.trimmingCharacters(in: .whitespaces)
+      guard !trimmed.isEmpty else { continue }
+      let parts = trimmed.split(
+        maxSplits: 2, omittingEmptySubsequences: true, whereSeparator: \.isWhitespace)
+      guard parts.count == 3, let pid = Int32(parts[0]), let rss = UInt64(parts[1]) else {
+        continue
+      }
+      rows.append(ProcessRow(pid: pid, rssKilobytes: rss, arguments: String(parts[2])))
+    }
+    return rows
+  }
+
+  static func multipassVMFindings(
+    fromAllProcesses rows: [ProcessRow],
+    excludingPIDs: Set<Int32>,
+    footprintLookup: (Int32) -> UInt64?
+  ) -> [BackgroundFinding] {
+    var result: [BackgroundFinding] = []
+    for row in rows where !excludingPIDs.contains(row.pid) {
+      guard row.arguments.contains("qemu-system"),
+        let vmName = BackgroundLoadParser.multipassVMName(row.arguments)
+      else { continue }
+      let bytes = footprintLookup(row.pid) ?? (row.rssKilobytes * 1_024)
+      result.append(
+        BackgroundFinding(
+          id: "vm:\(row.pid)", kind: .virtualMachine, title: "Multipass VM · \(vmName)",
+          detail: "Holds its memory until stopped · multipass stop \(vmName)",
+          value: ByteText.compact(bytes), bytes: bytes, action: .stopVM(vmName)))
+    }
+    return result
+  }
 }
 
 enum BackgroundLoadActions {
@@ -379,12 +503,25 @@ enum BackgroundLoadActions {
 
   /// Unloads a login service and moves its plist aside, so it stays off after a restart and moving the
   /// file back turns it on again.
-  static func turnOff(_ service: LaunchService) -> String {
+  static func turnOff(
+    _ service: LaunchService,
+    runCommand: (CommandRunner.Request) -> CommandRunner.Output = CommandRunner.run
+  ) -> String {
     let domain = "gui/\(getuid())/\(service.label)"
-    _ = CommandRunner.run(
+    let bootout = runCommand(
       .init(
         executable: "/bin/launchctl", arguments: ["bootout", domain], timeout: 10,
         maximumBytes: 65_536, input: nil, environment: .inherited))
+    let listResult = runCommand(
+      .init(
+        executable: "/bin/launchctl", arguments: ["list"], timeout: 5,
+        maximumBytes: 2 * 1_024 * 1_024, input: nil, environment: .inherited))
+    let listHeaderValid = listResult.text.hasPrefix("PID\tStatus\tLabel")
+    let verifiedList = listResult.ending == .exited(0) && listHeaderValid
+    let states = verifiedList ? BackgroundLoadParser.launchStates(listResult.text) : [:]
+    let stillRunning = states[service.label]?.processID != nil
+    let bootoutVerified = bootout.ending == .exited(0) && verifiedList && !stillRunning
+
     let source = URL(fileURLWithPath: service.plist)
     let folder = source.deletingLastPathComponent().appendingPathComponent(disabledFolder)
     do {
@@ -392,11 +529,76 @@ enum BackgroundLoadActions {
       let destination = folder.appendingPathComponent(source.lastPathComponent)
       try? FileManager.default.removeItem(at: destination)
       try FileManager.default.moveItem(at: source, to: destination)
+      if bootoutVerified {
+        return
+          "Turned off \(service.command). To turn it on again, move it back from LaunchAgents/\(disabledFolder)."
+      }
+      if bootout.ending == .exited(0), !verifiedList {
+        let listReason: String =
+          switch listResult.ending {
+          case .timedOut: "launchctl list timed out"
+          case .exited(let code) where code != 0: "launchctl list exited \(code)"
+          default: "launchctl list output was malformed"
+          }
+        return
+          "Disabled \(service.command) for future logins (moved to LaunchAgents/\(disabledFolder)), "
+          + "but could not verify whether the running instance stopped (\(listReason))."
+      }
+      let errText = bootout.errors.trimmingCharacters(in: .whitespacesAndNewlines)
+      let reason = errText.isEmpty ? "exit \(bootout.status)" : errText
       return
-        "Turned off \(service.command). To turn it on again, move it back from LaunchAgents/\(disabledFolder)."
+        "Disabled \(service.command) for future logins (moved to LaunchAgents/\(disabledFolder)), "
+        + "but stopping the running instance failed (\(reason))."
     } catch {
-      return "Stopped \(service.command), but couldn't move its file: \(error.localizedDescription)"
+      return bootoutVerified
+        ? "Stopped \(service.command), but couldn't move its file: \(error.localizedDescription)"
+        : "Could not stop or disable \(service.command): \(error.localizedDescription)"
     }
+  }
+
+  static func multipassBinary() -> String? {
+    for path in ["/usr/local/bin/multipass", "/opt/homebrew/bin/multipass"]
+    where FileManager.default.isExecutableFile(atPath: path) {
+      return path
+    }
+    return nil
+  }
+
+  static func stopMultipassVM(_ name: String) -> String {
+    guard BackgroundLoadParser.isValidVMName(name) else {
+      return "Invalid VM name: \(name)."
+    }
+    guard let binary = multipassBinary() else {
+      return "Multipass CLI not found. Stop \(name) from Multipass directly."
+    }
+    let result = CommandRunner.run(
+      .init(
+        executable: binary, arguments: ["stop", name], timeout: 30,
+        maximumBytes: 65_536, input: nil, environment: .inherited))
+    if result.status == 0 {
+      return "Stopped Multipass VM \(name)."
+    }
+    let stdout = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+    let stderr = result.errors.trimmingCharacters(in: .whitespacesAndNewlines)
+    let detail = stdout.isEmpty ? stderr : stdout
+    return detail.isEmpty
+      ? "Could not stop Multipass VM \(name) (exit \(result.status))."
+      : "Could not stop \(name): \(detail)"
+  }
+
+  static func excludeSpotlightCaches(_ dirs: [String], home: String = NSHomeDirectory()) -> String {
+    let allowed = Set(BackgroundLoadRules.spotlightCacheSubpaths.map { home + "/" + $0 })
+    var marked: [String] = []
+    for dir in dirs where allowed.contains(dir) {
+      let marker = dir + "/.metadata_never_index"
+      if FileManager.default.createFile(atPath: marker, contents: Data()) {
+        marked.append(dir.replacingOccurrences(of: home + "/", with: "~/"))
+      }
+    }
+    if marked.isEmpty {
+      return "No eligible cache directories were updated."
+    }
+    return "Excluded from Spotlight: \(marked.joined(separator: ", "))."
   }
 }
 
@@ -405,6 +607,7 @@ final class BackgroundLoadModel: ObservableObject {
   @Published private(set) var findings: [BackgroundFinding] = []
   @Published private(set) var scannedAt: Date?
   @Published var message: String?
+  @Published private(set) var stoppingVMs: Set<String> = []
   private var isScanning = false
 
   func scan(_ resources: [ResourceProcess]) {
@@ -427,6 +630,21 @@ final class BackgroundLoadModel: ObservableObject {
     switch request.action {
     case .turnOff(let service):
       message = BackgroundLoadActions.turnOff(service)
+    case .stopVM(let name):
+      guard !stoppingVMs.contains(name) else { return }
+      stoppingVMs.insert(name)
+      Task {
+        let result = await Task.detached(priority: .userInitiated) {
+          BackgroundLoadActions.stopMultipassVM(name)
+        }.value
+        self.stoppingVMs.remove(name)
+        self.message = result
+        request.onRefresh?()
+        self.scan(request.resources)
+      }
+      return
+    case .excludeSpotlightCaches(let dirs):
+      message = BackgroundLoadActions.excludeSpotlightCaches(dirs)
     case .quit(let processID):
       let quit = NSRunningApplication(processIdentifier: processID)?.terminate() == true
       message =
@@ -442,5 +660,6 @@ final class BackgroundLoadModel: ObservableObject {
     let action: BackgroundFinding.Action
     let title: String
     let resources: [ResourceProcess]
+    var onRefresh: (() -> Void)? = nil
   }
 }

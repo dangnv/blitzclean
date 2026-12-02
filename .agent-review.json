@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "checks": [
+    [
+      "xcrun",
+      "swift-format",
+      "lint",
+      "--strict",
+      "--recursive",
+      "Sources",
+      "Tests",
+      "Package.swift"
+    ],
+    [
+      "swift",
+      "test",
+      "--no-parallel",
+      "-j",
+      "2",
+      "--filter",
+      "Phase1And2Tests|AIThreadsTests|BackgroundLoadTests|DashboardRenderTests"
+    ],
+    [
+      "plutil",
+      "-lint",
+      "support/Info.plist",
+      "support/Emergency-Info.plist",
+      "support/BlitzClean.entitlements"
+    ]
+  ],
+  "context": [
+    "docs/DESIGN.md",
+    "docs/ARCHITECTURE.md"
+  ],
+  "exclude": [
+    "dist"
+  ],
+  "localWorkflow": null
+}

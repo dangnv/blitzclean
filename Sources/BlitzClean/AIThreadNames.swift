@@ -107,7 +107,7 @@ enum AIThreadNames {
         if let session {
           thread.sessionTitle = cursorTitle(.init(home: input.home, sessionID: session))
         }
-      case .codexDesktop, .otherAgent:
+      case .codexDesktop, .antigravity, .geminiCLI, .otherAgent:
         break
       }
       thread.sessionID = session
