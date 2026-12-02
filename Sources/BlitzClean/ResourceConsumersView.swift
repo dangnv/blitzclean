@@ -6,6 +6,7 @@ struct PendingProcessAction {
   let title: String
   let message: String
   let confirmTitle: String
+  var confirmSymbol: String? = nil
   let perform: () -> Void
 }
 
@@ -58,6 +59,7 @@ struct ConsumerCommands {
       processes.signal(.init(consumer: consumer, signal: .quit))
     }
     let processes = processes
+    let activeLanguage = AppLocalization.shared.language
     Task {
       for app in apps { await memory.quit(app) }
       for _ in 0..<60 where consumers.contains(where: { processes.actingConsumers.contains($0.id) })
@@ -70,16 +72,17 @@ struct ConsumerCommands {
         consumers.flatMap(\.processIDs).filter { kill($0, 0) == 0 || errno == EPERM })
       let closed = consumers.filter { $0.processIDs.allSatisfy { !running.contains($0) } }.count
       processes.report(
-        "Closed \(closed) of \(consumers.count). "
-          + MeasuredResult.memory(.init(before: before, after: after)))
+        L10n.format("Closed %d of %d.", closed, consumers.count, language: activeLanguage) + " "
+          + MeasuredResult.memory(.init(before: before, after: after), language: activeLanguage))
     }
   }
 
   func smartRestart(_ app: MemoryApp, consumerID: String) {
     guard !processes.actingConsumers.contains(consumerID) else { return }
     processes.setActingConsumer(consumerID, active: true)
+    let activeLanguage = AppLocalization.shared.language
     Task {
-      let outcome = await SmartRestart.restart(app: app)
+      let outcome = await SmartRestart.restart(app: app, language: activeLanguage)
       processes.setActingConsumer(consumerID, active: false)
       processes.report(outcome.message)
       memory.refresh()
@@ -160,19 +163,22 @@ struct ConsumerRow: View {
 
   private var badges: [ConsumerBadge] {
     var result: [ConsumerBadge] = []
-    if consumer.isPaused { result.append(.init(title: "Paused", tone: .warning)) }
+    if consumer.isPaused { result.append(.init(title: L10n.tr("Paused"), tone: .warning)) }
     if thread?.isDetached == true, !consumer.isPaused {
-      result.append(.init(title: "Detached", tone: .warning))
+      result.append(.init(title: L10n.tr("Detached"), tone: .warning))
     }
     let busy = activity.busy(.init(id: consumer.id, now: now))
     if busy >= ConsumerActivity.runawayAfter {
-      result.append(.init(title: "Busy \(ResourceLeadersSection.duration(busy))", tone: .warning))
+      result.append(
+        .init(
+          title: L10n.format("Busy %@", ResourceLeadersSection.duration(busy)), tone: .warning))
     }
     let idle = activity.idle(.init(id: consumer.id, now: now))
     if !consumer.isPaused, consumer.kind != .system, idle >= ConsumerActivity.idleAfter {
-      result.append(.init(title: "Idle \(ResourceLeadersSection.duration(idle))", tone: .muted))
+      result.append(
+        .init(title: L10n.format("Idle %@", ResourceLeadersSection.duration(idle)), tone: .muted))
     }
-    if isBackground { result.append(.init(title: "Background", tone: .muted)) }
+    if isBackground { result.append(.init(title: L10n.tr("Background"), tone: .muted)) }
     return result
   }
 
@@ -219,7 +225,8 @@ struct ConsumerRow: View {
   }
 
   private var count: String {
-    consumer.processIDs.count == 1 ? "1 process" : "\(consumer.processIDs.count) processes"
+    consumer.processIDs.count == 1
+      ? L10n.tr("1 process") : L10n.format("%d processes", consumer.processIDs.count)
   }
 
   @ViewBuilder private func primary(candidate: MemoryCandidate?, busy: Bool) -> some View {
@@ -255,52 +262,57 @@ struct ConsumerRow: View {
   @ViewBuilder private func menu(_ candidate: MemoryCandidate?) -> some View {
     if consumer.canSignal {
       if consumer.isPaused || metric == .cpu {
-        Button("Stop") { commands.stop(consumer) }
+        Button(L10n.tr("Stop")) { commands.stop(consumer) }
       } else {
-        Button("Pause — keeps memory") {
+        Button(L10n.tr("Pause — keeps memory")) {
           commands.processes.signal(.init(consumer: consumer, signal: .pause))
         }
       }
     }
     if consumer.canSignal || candidate != nil {
-      Button(isBackground ? "Normal priority" : "Run in background") {
+      Button(isBackground ? L10n.tr("Normal priority") : L10n.tr("Run in background")) {
         commands.processes.setBackground(.init(consumer: consumer, background: !isBackground))
       }
     }
     if consumer.canSignal {
-      Button("Force Quit…", role: .destructive) {
+      Button(L10n.tr("Force Quit…"), role: .destructive) {
         onConfirm(
           .init(
-            title: "Force quit \(consumer.name)?",
-            message:
-              "Ends \(count) immediately, including unsaved work. Frees \(ByteText.full(consumer.memoryBytes)).",
+            title: L10n.format("Force quit %@?", consumer.name),
+            message: L10n.format(
+              "Ends %@ immediately, including unsaved work. Frees %@.", count,
+              ByteText.full(consumer.memoryBytes)),
             confirmTitle: "Force Quit",
+            confirmSymbol: "xmark",
             perform: {
               commands.processes.signal(.init(consumer: consumer, signal: .forceQuit))
             }))
       }
     } else if let app = candidate?.app, app.isTerminationEligible {
-      Button("Smart Restart") {
+      Button(L10n.tr("Smart Restart")) {
         onConfirm(
           .init(
-            title: "Restart \(app.name) cleanly?",
+            title: L10n.format("Restart %@ cleanly?", app.name),
             message:
               "\(app.name) · \(ByteText.full(consumer.memoryBytes))\n\n"
-              + "Quits \(app.name) gracefully and reopens it to reclaim leaked memory. "
-              + "For Google Chrome, automation instances stay untouched and stale locks are cleared.",
+              + L10n.format(
+                "Quits %@ gracefully and reopens it to reclaim leaked memory. For Google Chrome, automation instances stay untouched and stale locks are cleared.",
+                app.name),
             confirmTitle: "Restart",
+            confirmSymbol: "arrow.clockwise",
             perform: { commands.smartRestart(app, consumerID: consumer.id) }))
       }
-      Button("Force Quit…", role: .destructive) {
+      Button(L10n.tr("Force Quit…"), role: .destructive) {
         onConfirm(
           .init(
-            title: "Force quit \(app.name)?",
-            message: "\(app.name) ends immediately. Unsaved changes are lost.",
-            confirmTitle: "Force Quit", perform: { onForceQuitApp(app) }))
+            title: L10n.format("Force quit %@?", app.name),
+            message: L10n.format("%@ ends immediately. Unsaved changes are lost.", app.name),
+            confirmTitle: "Force Quit", confirmSymbol: "xmark",
+            perform: { onForceQuitApp(app) }))
       }
     }
     if let app = candidate?.app {
-      Button("Show in Finder") { Finder.reveal(app.bundleURL.path) }
+      Button(L10n.tr("Show in Finder")) { Finder.reveal(app.bundleURL.path) }
       if app.protectionReason == nil {
         Divider()
         ForEach(MemoryAppPolicy.allCases, id: \.self) { policy in
@@ -312,10 +324,10 @@ struct ConsumerRow: View {
         }
       }
     } else if let directory = consumer.directory {
-      Button("Show project in Finder") { Finder.reveal(directory) }
+      Button(L10n.tr("Show project in Finder")) { Finder.reveal(directory) }
     }
     if consumer.canSignal {
-      Button("Copy process IDs") {
+      Button(L10n.tr("Copy process IDs")) {
         Pasteboard.copy(consumer.processIDs.map(String.init).joined(separator: " "))
       }
     }
@@ -362,8 +374,9 @@ enum CPUText {
     value.formatted(.number.precision(.fractionLength(value < 10 ? 1 : 0))) + "%"
   }
 
-  static func cores(_ value: Double) -> String {
-    (value / 100).formatted(.number.precision(.fractionLength(1))) + " cores"
+  static func cores(_ value: Double, language: AppLanguage? = nil) -> String {
+    let formatted = (value / 100).formatted(.number.precision(.fractionLength(1)))
+    return L10n.format("%@ cores", formatted, language: language)
   }
 }
 
@@ -371,6 +384,7 @@ enum CPUText {
 struct ResourceVerdict {
   struct Action {
     let title: String
+    var symbol: String? = nil
     let perform: () -> Void
   }
 
@@ -419,14 +433,18 @@ struct ResourceVerdictCard<Chart: View>: View {
             .fixedSize(horizontal: false, vertical: true)
           Spacer(minLength: 8)
           if let secondary = verdict.secondary {
-            Button(action: secondary.perform) { BlitzActionLabel(title: secondary.title) }
-              .blitzButton(.secondary)
-              .controlSize(.small)
+            Button(action: secondary.perform) {
+              BlitzActionLabel(title: secondary.title, symbol: secondary.symbol)
+            }
+            .blitzButton(.secondary)
+            .controlSize(.small)
           }
           if let primary = verdict.primary {
-            Button(action: primary.perform) { BlitzActionLabel(title: primary.title) }
-              .blitzButton(.accent)
-              .controlSize(.small)
+            Button(action: primary.perform) {
+              BlitzActionLabel(title: primary.title, symbol: primary.symbol)
+            }
+            .blitzButton(.accent)
+            .controlSize(.small)
           }
         }.padding(.horizontal, 14).padding(.vertical, 10)
           .background(

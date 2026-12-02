@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 
 struct FolderExplorerView: View {
+  @ObservedObject private var localization = AppLocalization.shared
   @ObservedObject var model: FolderExplorerModel
   let onManageSimulators: () -> Void
   let onCleanup: (StorageCleanupRoute) -> Void
@@ -39,15 +40,16 @@ struct FolderExplorerView: View {
           if model.entries.isEmpty {
             Text(
               model.isScanning
-                ? "Reading folder…"
+                ? L10n.tr("Reading folder…")
                 : model.statusMessage?.contains("unreadable") == true
                   || model.statusMessage == "This folder could not be read."
-                  ? "No readable items in this folder" : "This folder is empty"
+                  ? L10n.tr("No readable items in this folder") : L10n.tr("This folder is empty")
             )
             .font(BlitzType.body).foregroundStyle(BlitzUI.secondaryText)
             .padding(24).frame(maxWidth: .infinity)
           } else if entries.isEmpty {
-            Text("No matching items").font(BlitzType.body).foregroundStyle(BlitzUI.secondaryText)
+            Text(L10n.tr("No matching items")).font(BlitzType.body)
+              .foregroundStyle(BlitzUI.secondaryText)
               .padding(24)
           }
           ForEach(entries.prefix(visibleCount)) { entry in
@@ -55,8 +57,10 @@ struct FolderExplorerView: View {
             BlitzRowDivider(leading: 58)
           }
           if entries.count > visibleCount {
-            Button("Show more · \(entries.count.formatted()) items") { visibleCount += 200 }
-              .blitzButton(.quiet).padding(12)
+            Button(L10n.format("Show more · %@ items", entries.count.formatted())) {
+              visibleCount += 200
+            }
+            .blitzButton(.quiet).padding(12)
           }
         }.blitzTable().padding(.horizontal, BlitzUI.pagePadding).padding(.bottom, 16)
       }
@@ -66,22 +70,24 @@ struct FolderExplorerView: View {
             Text(inspectedFile.path).font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
               .lineLimit(1).truncationMode(.middle).textSelection(.enabled).help(inspectedFile.path)
             Spacer()
-            Button("Show in Finder") { model.reveal(inspectedFile) }
+            Button(L10n.tr("Show in Finder")) { model.reveal(inspectedFile) }
               .blitzButton(.quiet).controlSize(.small)
           }
         }
         HStack {
           Text(
             selected.isEmpty
-              ? "\(entries.count.formatted()) \(entries.count == 1 ? "item" : "items")"
-              : "\(selected.count) selected"
+              ? (entries.count == 1
+                ? L10n.format("%@ item", entries.count.formatted())
+                : L10n.format("%@ items", entries.count.formatted()))
+              : L10n.format("%d selected", selected.count)
           )
           .font(BlitzType.caption).monospacedDigit()
           Spacer()
           if model.isTrashing { ProgressView().controlSize(.small) }
-          Button("Move to Trash…") { review(.init(items: selected, permanently: false)) }
+          Button(L10n.tr("Move to Trash…")) { review(.init(items: selected, permanently: false)) }
             .blitzButton(.quiet).disabled(selected.isEmpty || model.isTrashing)
-          Button("Delete permanently…", role: .destructive) {
+          Button(L10n.tr("Delete permanently…"), role: .destructive) {
             review(.init(items: selected, permanently: true))
           }
           .blitzButton(.secondary).disabled(selected.isEmpty || model.isTrashing)
@@ -101,20 +107,34 @@ struct FolderExplorerView: View {
       if !pendingTrash.isEmpty {
         let names = pendingTrash.prefix(4).map(\.name).joined(separator: ", ")
         let size = ByteText.full(pendingTrash.compactMap(\.bytes).reduce(0, +))
-        let count = pendingTrash.count == 1 ? "this item" : "\(pendingTrash.count) items"
+        let count =
+          pendingTrash.count == 1
+          ? L10n.tr("this item") : L10n.format("%d items", pendingTrash.count)
         let owned = pendingTrash.contains { StorageGuidance.read($0.path).kind == .managed }
         let ownership =
           owned
-          ? "\nSome items belong to an app such as Codex, Claude or Docker; it can lose history or settings."
+          ? "\n"
+            + L10n.tr(
+              "Some items belong to an app such as Codex, Claude or Docker; it can lose history or settings."
+            )
           : ""
         BlitzConfirmation(
-          title: deletesPermanently ? "Permanently delete \(count)?" : "Move \(count) to Trash?",
+          title: deletesPermanently
+            ? L10n.format("Permanently delete %@?", count)
+            : L10n.format("Move %@ to Trash?", count),
           message: names
             + (deletesPermanently
-              ? "\n\(size) is deleted now, including everything inside folders. This cannot be undone."
-                + ownership
-              : "\nFolders include all their contents. Restore from Trash if needed; empty it to reclaim space."),
-          confirmTitle: deletesPermanently ? "Delete \(size)" : "Move to Trash",
+              ? "\n"
+                + L10n.format(
+                  "%@ is deleted now, including everything inside folders. This cannot be undone.",
+                  size) + ownership
+              : "\n"
+                + L10n.tr(
+                  "Folders include all their contents. Restore from Trash if needed; empty it to reclaim space."
+                )),
+          confirmTitle: deletesPermanently
+            ? L10n.format("Delete %@", size) : L10n.tr("Move to Trash"),
+          confirmSymbol: "trash",
           onConfirm: {
             model.remove(.init(items: pendingTrash, permanently: deletesPermanently))
             pendingTrash = []
@@ -133,12 +153,12 @@ struct FolderExplorerView: View {
   private var toolbar: some View {
     VStack(alignment: .leading, spacing: 12) {
       HStack(spacing: 8) {
-        Button("Back", systemImage: "chevron.left") { model.goBack() }
+        Button(L10n.tr("Back"), systemImage: "chevron.left") { model.goBack() }
           .blitzButton(.quiet).disabled(model.backPaths.isEmpty)
-          .help("Return to the previous folder in BlitzClean")
+          .help(L10n.tr("Return to the previous folder in BlitzClean"))
         if !model.forwardPaths.isEmpty {
-          Button("Forward", systemImage: "chevron.right") { model.goForward() }
-            .blitzButton(.quiet).help("Return to the next folder in BlitzClean")
+          Button(L10n.tr("Forward"), systemImage: "chevron.right") { model.goForward() }
+            .blitzButton(.quiet).help(L10n.tr("Return to the next folder in BlitzClean"))
         }
         ScrollView(.horizontal, showsIndicators: false) {
           HStack(spacing: 2) {
@@ -149,7 +169,7 @@ struct FolderExplorerView: View {
               }
               Button(crumb.title) { model.open(crumb.path) }
                 .blitzButton(.quiet).controlSize(.small).fixedSize()
-                .help("Open \(crumb.title) in BlitzClean")
+                .help(L10n.format("Open %@ in BlitzClean", crumb.title))
             }
           }
         }
@@ -157,32 +177,38 @@ struct FolderExplorerView: View {
           if model.isScanning { model.cancelScan() } else { model.rescan() }
         } label: {
           Label(
-            model.isScanning ? "Stop" : "Refresh",
+            model.isScanning ? L10n.tr("Stop") : L10n.tr("Refresh"),
             systemImage: model.isScanning ? "xmark" : "arrow.clockwise")
         }.blitzButton(.quiet)
-          .accessibilityLabel(model.isScanning ? "Stop measuring" : "Refresh folder")
-          .help(model.isScanning ? "Stop measuring folder sizes" : "Refresh folder")
+          .accessibilityLabel(
+            model.isScanning ? L10n.tr("Stop measuring") : L10n.tr("Refresh folder")
+          )
+          .help(
+            model.isScanning ? L10n.tr("Stop measuring folder sizes") : L10n.tr("Refresh folder"))
       }
       HStack(spacing: 8) {
-        BlitzSearchField(title: "Search this folder", text: $model.query)
-        Toggle("Hidden files", isOn: $model.showsHidden)
+        BlitzSearchField(title: L10n.tr("Search this folder"), text: $model.query)
+        Toggle(L10n.tr("Hidden files"), isOn: $model.showsHidden)
           .toggleStyle(BlitzCheckboxStyle()).font(BlitzType.label).fixedSize()
           .padding(.leading, 8)
       }
       if SimulatorDeviceService.isDevicePath(model.path) {
         HStack {
-          Text("Delete simulated devices with Apple’s tools.")
+          Text(L10n.tr("Delete simulated devices with Apple’s tools."))
             .font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
           Spacer()
-          Button("Manage devices", action: onManageSimulators).blitzButton(.secondary)
+          Button(L10n.tr("Manage devices"), action: onManageSimulators).blitzButton(.secondary)
         }
       }
       HStack(spacing: 6) {
         if model.isScanning {
           ProgressView().controlSize(.mini)
-          Text("Measuring sizes · \(model.visited.formatted()) files checked")
+          Text(L10n.format("Measuring sizes · %@ files checked", model.visited.formatted()))
         } else if let date = model.scannedAt {
-          Text("Sizes from \(date.formatted(date: .omitted, time: .shortened))")
+          Text(
+            L10n.format(
+              "Sizes from %@",
+              L10n.formattedDate(date, .dateTime.hour().minute(), language: localization.language)))
         }
         if let message = model.statusMessage {
           Text("·")
@@ -199,7 +225,7 @@ struct FolderExplorerView: View {
     let selectable = Set(entries.filter(model.canTrash).map(\.path))
     return HStack(spacing: 0) {
       Toggle(
-        "Select all visible items",
+        L10n.tr("Select all visible items"),
         isOn: Binding(
           get: { !selectable.isEmpty && selectable.isSubset(of: model.selected) },
           set: {
@@ -212,12 +238,14 @@ struct FolderExplorerView: View {
         )
       ).toggleStyle(BlitzCheckboxStyle(showsLabel: false))
         .frame(width: 44, height: 34).disabled(selectable.isEmpty || model.isTrashing)
-      Button(largestFirst ? "Name" : "Name ↑") { largestFirst = false }
+      Button(largestFirst ? L10n.tr("Name") : L10n.tr("Name ↑")) { largestFirst = false }
         .blitzButton(.quiet).controlSize(.small)
       Spacer()
-      Button(largestFirst ? "Size on disk ↓" : "Size on disk") { largestFirst = true }
-        .blitzButton(.quiet).controlSize(.small)
-        .padding(.trailing, 28)
+      Button(largestFirst ? L10n.tr("Size on disk ↓") : L10n.tr("Size on disk")) {
+        largestFirst = true
+      }
+      .blitzButton(.quiet).controlSize(.small)
+      .padding(.trailing, 28)
     }.padding(.horizontal, BlitzUI.pagePadding)
   }
 
@@ -256,8 +284,13 @@ struct FolderExplorerView: View {
             fallback: entry.isDirectory ? "folder.fill" : "doc")
           VStack(alignment: .leading, spacing: 3) {
             Text(entry.name).font(BlitzType.rowTitle).lineLimit(1).truncationMode(.middle)
-            Text(RemovalGate.protection(entry.path) ?? guidance.caption(entry.path))
-              .font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText).lineLimit(2)
+            Text(
+              RemovalGate.protection(entry.path).map {
+                L10n.tr($0, language: localization.language)
+              }
+                ?? guidance.localizedCaption(entry.path, in: localization.language)
+            )
+            .font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText).lineLimit(2)
           }.frame(maxWidth: .infinity, alignment: .leading)
           GeometryReader { geometry in
             let fraction =
@@ -274,7 +307,7 @@ struct FolderExplorerView: View {
               (entry.sizeEstimate == .minimum ? "≥ " : entry.sizeEstimate == .previous ? "~ " : "")
                 + ByteText.full($0)
             }
-              ?? (model.isScanning ? "Measuring…" : "Unreadable")
+              ?? (model.isScanning ? L10n.tr("Measuring…") : L10n.tr("Unreadable"))
           )
           .font(BlitzType.numeric).monospacedDigit().foregroundStyle(BlitzUI.supportingText)
           .frame(minWidth: 92, alignment: .trailing)
@@ -283,19 +316,22 @@ struct FolderExplorerView: View {
         }.padding(.leading, 4).padding(.trailing, 16)
           .frame(minHeight: 52).contentShape(Rectangle())
       }.buttonStyle(BlitzRowButtonStyle()).disabled(model.isTrashing)
-        .accessibilityLabel(entry.isDirectory ? "Open \(entry.name)" : "Select \(entry.name)")
-        .help(entry.isDirectory ? "Open folder" : entry.path)
+        .accessibilityLabel(
+          entry.isDirectory
+            ? L10n.format("Open %@", entry.name) : L10n.format("Select %@", entry.name)
+        )
+        .help(entry.isDirectory ? L10n.tr("Open folder") : entry.path)
     }
     .background(model.selected.contains(entry.path) ? BlitzUI.selectedFill : .clear)
     .contextMenu {
-      if entry.isDirectory { Button("Open folder") { model.open(entry.path) } }
-      Button("Show in Finder") { model.reveal(entry) }
+      if entry.isDirectory { Button(L10n.tr("Open folder")) { model.open(entry.path) } }
+      Button(L10n.tr("Show in Finder")) { model.reveal(entry) }
       if let focus = guidance.cleanup {
-        Button("Review cleanup") { onCleanup(.init(focus: focus, path: entry.path)) }
+        Button(L10n.tr("Review cleanup")) { onCleanup(.init(focus: focus, path: entry.path)) }
       }
       if model.canTrash(entry) {
-        Button("Move to Trash…") { review(.init(items: [entry], permanently: false)) }
-        Button("Delete permanently…", role: .destructive) {
+        Button(L10n.tr("Move to Trash…")) { review(.init(items: [entry], permanently: false)) }
+        Button(L10n.tr("Delete permanently…"), role: .destructive) {
           review(.init(items: [entry], permanently: true))
         }
       }

@@ -228,10 +228,13 @@ final class DevProcessModel: ObservableObject {
   func releaseBrake(_ request: BrakeRequest) {
     brakePaused.removeAll { $0 == request.entry }
     sentinel.release(.init(entry: request.entry, signal: request.stop ? SIGTERM : SIGCONT))
+    let activeLanguage = AppLocalization.shared.language
     projectAction =
       request.stop
-      ? "Stopped \(request.entry.process.label); its \(ByteText.compact(request.entry.process.footprint)) is free again."
-      : "Resumed \(request.entry.process.label)."
+      ? L10n.format(
+        "Stopped %@; its %@ is free again.", request.entry.process.label,
+        ByteText.compact(request.entry.process.footprint), language: activeLanguage)
+      : L10n.format("Resumed %@.", request.entry.process.label, language: activeLanguage)
     refresh()
   }
 
@@ -264,12 +267,21 @@ final class DevProcessModel: ObservableObject {
             identities: target.identities,
             signal: target.isPaused ? .resume : .pause))
       }.value
-      self?.projectMessages[target.directory] =
+      guard let self else { return }
+      let activeLanguage = AppLocalization.shared.language
+      projectMessages[target.directory] =
         result.completed
-        ? "\(target.name): \(result.affected) processes \(target.isPaused ? "resumed" : "suspended; RAM is still held")."
-        : "Action incomplete. \(result.remaining) processes remain; refresh and review."
-      self?.actingProjects.remove(target.directory)
-      self?.refresh()
+        ? (target.isPaused
+          ? L10n.format(
+            "%@: %d processes resumed.", target.name, result.affected, language: activeLanguage)
+          : L10n.format(
+            "%@: %d processes suspended; RAM is still held.", target.name, result.affected,
+            language: activeLanguage))
+        : L10n.format(
+          "Action incomplete. %d processes remain; refresh and review.", result.remaining,
+          language: activeLanguage)
+      actingProjects.remove(target.directory)
+      refresh()
     }
   }
 
@@ -279,14 +291,21 @@ final class DevProcessModel: ObservableObject {
     projectMessages[target.directory] = nil
     updateSentinelTargets()
     Task { [weak self] in
-      let message = await Task.detached(priority: .userInitiated) {
+      let activeLanguage = AppLocalization.shared.language
+      let outcome = await Task.detached(priority: .userInitiated) { () async -> (Bool, String) in
         guard !target.keepRunning, !WorkspacePreferences.isKeptRunning(target.directory) else {
-          return "This project is set to Keep running."
+          return (
+            false, L10n.tr("This project is set to Keep running.", language: activeLanguage)
+          )
         }
         let result = await WorkloadControl.execute(
           .init(identities: target.identities, signal: .quit))
         guard result.affected > 0 else {
-          return "Processes changed or are protected. Refresh to try again."
+          return (
+            false,
+            L10n.tr(
+              "Processes changed or are protected. Refresh to try again.", language: activeLanguage)
+          )
         }
         let scan = DevProcessScanner().snapshot()
         let project = WorkspaceCatalog.resolvedProjects(
@@ -300,16 +319,26 @@ final class DevProcessModel: ObservableObject {
         }
         let remaining = max(result.remaining, replacement?.identities.count ?? 0)
         return remaining == 0
-          ? "Stopped \(result.affected) development processes."
-          : "Partially stopped: \(remaining) workers remain or restarted."
+          ? (
+            true,
+            L10n.format(
+              "Stopped %d development processes.", result.affected, language: activeLanguage)
+          )
+          : (
+            false,
+            L10n.format(
+              "Partially stopped: %d workers remain or restarted.", remaining,
+              language: activeLanguage)
+          )
       }.value
-      if message.hasPrefix("Stopped ") {
-        self?.projectAction = "\(target.name): \(message)"
+      guard let self else { return }
+      if outcome.0 {
+        projectAction = "\(target.name): \(outcome.1)"
       } else {
-        self?.projectMessages[target.directory] = message
+        projectMessages[target.directory] = outcome.1
       }
-      self?.actingProjects.remove(target.directory)
-      self?.refresh()
+      actingProjects.remove(target.directory)
+      refresh()
     }
   }
 
@@ -381,8 +410,9 @@ final class DevProcessModel: ObservableObject {
 
   func stop(_ request: DevStopRequest) {
     guard !WorkspacePreferences.isKeptRunning(request.process.workingDirectory) else {
-      statusMessage =
-        "This project is set to Keep running. Change it in Projects before stopping a process."
+      statusMessage = L10n.tr(
+        "This project is set to Keep running. Change it in Projects before stopping a process.",
+        language: AppLocalization.shared.language)
       return
     }
     guard stoppingIDs.insert(request.process.processID).inserted else { return }
@@ -422,21 +452,29 @@ final class DevProcessModel: ObservableObject {
       }.value
       let after = signal == .quit || signal == .forceQuit ? await ResourceReading.settled() : before
       guard let self else { return }
+      let activeLanguage = AppLocalization.shared.language
       let name = consumer.name
       consumerMessage =
         if result.affected == 0 {
-          "\(name) already exited or changed. The list is refreshed."
+          L10n.format(
+            "%@ already exited or changed. The list is refreshed.", name, language: activeLanguage)
         } else if result.remaining > 0 {
           signal == .quit || signal == .forceQuit
-            ? "\(name) is still running. Use Force Quit to end it now."
-            : "\(name) has processes that did not respond yet."
+            ? L10n.format(
+              "%@ is still running. Use Force Quit to end it now.", name, language: activeLanguage)
+            : L10n.format(
+              "%@ has processes that did not respond yet.", name, language: activeLanguage)
         } else {
           switch signal {
           case .pause:
-            "\(name) paused · CPU stopped, \(ByteText.full(consumer.memoryBytes)) still held."
-          case .resume: "\(name) resumed."
+            L10n.format(
+              "%@ paused · CPU stopped, %@ still held.", name, ByteText.full(consumer.memoryBytes),
+              language: activeLanguage)
+          case .resume:
+            L10n.format("%@ resumed.", name, language: activeLanguage)
           case .quit, .forceQuit:
-            "\(name) stopped. " + MeasuredResult.memory(.init(before: before, after: after))
+            L10n.format("%@ stopped.", name, language: activeLanguage) + " "
+              + MeasuredResult.memory(.init(before: before, after: after), language: activeLanguage)
           }
         }
       actingConsumers.remove(consumer.id)
@@ -456,6 +494,7 @@ final class DevProcessModel: ObservableObject {
 
   /// Background priority gives a consumer CPU only when nothing else needs it; it is reversible.
   func setBackground(_ request: ConsumerPriority) {
+    let activeLanguage = AppLocalization.shared.language
     let consumer = request.consumer
     var changed = 0
     for pid in consumer.processIDs {
@@ -467,17 +506,20 @@ final class DevProcessModel: ObservableObject {
       }
     }
     guard changed > 0 else {
-      consumerMessage = "\(consumer.name) changed or exited. The list is refreshed."
+      consumerMessage = L10n.format(
+        "%@ changed or exited. The list is refreshed.", consumer.name, language: activeLanguage)
       refresh()
       return
     }
     if request.background {
       backgrounded.insert(consumer.id)
-      consumerMessage =
-        "\(consumer.name) now runs in the background: it only gets CPU that nothing else needs."
+      consumerMessage = L10n.format(
+        "%@ now runs in the background: it only gets CPU that nothing else needs.",
+        consumer.name, language: activeLanguage)
     } else {
       backgrounded.remove(consumer.id)
-      consumerMessage = "\(consumer.name) runs at normal priority again."
+      consumerMessage = L10n.format(
+        "%@ runs at normal priority again.", consumer.name, language: activeLanguage)
     }
   }
 
@@ -532,22 +574,38 @@ final class DevProcessModel: ObservableObject {
         }
       }.value
       guard let self else { return }
+      let activeLanguage = AppLocalization.shared.language
       threadMessage =
         switch (signal, outcome) {
-        case (_, nil): "\(label) already exited or changed. The list is refreshed."
+        case (_, nil):
+          L10n.format(
+            "%@ already exited or changed. The list is refreshed.", label,
+            language: activeLanguage)
         case (.pause, "paused"):
-          "\(label) paused · CPU stopped, \(ByteText.full(thread.memoryBytes)) RAM still held. Resume when you want it back."
+          L10n.format(
+            "%@ paused · CPU stopped, %@ RAM still held. Resume when you want it back.", label,
+            ByteText.full(thread.memoryBytes), language: activeLanguage)
         case (.pause, "pause-pending"):
-          "Pause requested for \(label). Some local processes have not stopped yet."
-        case (.resume, "resumed"): "\(label) resumed"
+          L10n.format(
+            "Pause requested for %@. Some local processes have not stopped yet.", label,
+            language: activeLanguage)
+        case (.resume, "resumed"):
+          L10n.format("%@ resumed", label, language: activeLanguage)
         case (.resume, "resume-pending"):
-          "Resume requested for \(label). Checking the local processes."
+          L10n.format(
+            "Resume requested for %@. Checking the local processes.", label,
+            language: activeLanguage)
         case (.forceQuit, "quit"):
-          "\(label) force quit · it was using \(ByteText.full(thread.memoryBytes))"
+          L10n.format(
+            "%@ force quit · it was using %@", label, ByteText.full(thread.memoryBytes),
+            language: activeLanguage)
         case (.quit, "quit"):
-          "\(label) quit · it was using \(ByteText.full(thread.memoryBytes))"
+          L10n.format(
+            "%@ quit · it was using %@", label, ByteText.full(thread.memoryBytes),
+            language: activeLanguage)
         case (.quit, "still-running"), (.forceQuit, "still-running"):
-          "\(label) is still running. Use Force Quit to end it now."
+          L10n.format(
+            "%@ is still running. Use Force Quit to end it now.", label, language: activeLanguage)
         default: nil
         }
       stoppingThreads.remove(thread.id)
@@ -605,13 +663,16 @@ final class DevProcessModel: ObservableObject {
         }
       }.value
       guard let self else { return }
+      let activeLanguage = AppLocalization.shared.language
       switch outcome {
       case .success(let outcome):
-        leftoverMessage = Self.leftoverMessage(
-          .init(requested: requests, signaled: outcome.signaled, running: outcome.running))
+        leftoverMessage = Self.localizedLeftoverMessage(
+          .init(requested: requests, signaled: outcome.signaled, running: outcome.running),
+          language: activeLanguage)
       case .failure(let error):
-        leftoverMessage =
-          "Nothing was quit. Couldn't read the background jobs macOS manages: \(error.reason)."
+        leftoverMessage = L10n.format(
+          "Nothing was quit. Couldn't read the background jobs macOS manages: %@.", error.reason,
+          language: activeLanguage)
       }
       stoppingLeftovers.subtract(ids)
       refresh()
@@ -625,23 +686,49 @@ final class DevProcessModel: ObservableObject {
   }
 
   nonisolated static func leftoverMessage(_ outcome: LeftoverOutcome) -> String {
+    localizedLeftoverMessage(outcome, language: .en)
+  }
+
+  nonisolated static func localizedLeftoverMessage(
+    _ outcome: LeftoverOutcome, language: AppLanguage
+  ) -> String {
     let skipped = outcome.requested.count - outcome.signaled.count
     let ended = outcome.signaled.count - outcome.running
     let force = outcome.requested.first?.force == true
     guard outcome.requested.count > 1 else {
-      let title = outcome.requested.first?.process.title ?? "The process"
+      let title =
+        outcome.requested.first?.process.title ?? L10n.tr("The process", language: language)
       if skipped > 0 {
-        return "\(title) was not quit: it exited, changed, or is protected. The list is refreshed."
+        return L10n.format(
+          "%@ was not quit: it exited, changed, or is protected. The list is refreshed.", title,
+          language: language)
       }
-      if outcome.running > 0 { return "\(title) is still running. Use Force Quit to end it now." }
-      let memory = outcome.requested.first?.process.memoryBytes.map {
-        " · it was using \(ByteText.full($0))"
+      if outcome.running > 0 {
+        return L10n.format(
+          "%@ is still running. Use Force Quit to end it now.", title, language: language)
       }
-      return "\(title) \(force ? "force quit" : "quit")\(memory ?? "")"
+      if let bytes = outcome.requested.first?.process.memoryBytes {
+        return force
+          ? L10n.format(
+            "%@ force quit · it was using %@", title, ByteText.full(bytes), language: language)
+          : L10n.format(
+            "%@ quit · it was using %@", title, ByteText.full(bytes), language: language)
+      }
+      return force
+        ? L10n.format("%@ force quit", title, language: language)
+        : L10n.format("%@ quit", title, language: language)
     }
-    var parts = ["Quit \(ended) of \(outcome.requested.count) leftover processes"]
-    if outcome.running > 0 { parts.append("\(outcome.running) still running") }
-    if skipped > 0 { parts.append("\(skipped) exited, changed, or protected") }
+    var parts = [
+      L10n.format(
+        "Quit %d of %d leftover processes", ended, outcome.requested.count, language: language)
+    ]
+    if outcome.running > 0 {
+      parts.append(L10n.format("%d still running", outcome.running, language: language))
+    }
+    if skipped > 0 {
+      parts.append(
+        L10n.format("%d exited, changed, or protected", skipped, language: language))
+    }
     return parts.joined(separator: " · ")
   }
 
@@ -654,8 +741,9 @@ final class DevProcessModel: ObservableObject {
     guard
       !requests.contains(where: { WorkspacePreferences.isKeptRunning($0.process.workingDirectory) })
     else {
-      statusMessage =
-        "This project is set to Keep running. Change it in Projects before stopping servers."
+      statusMessage = L10n.tr(
+        "This project is set to Keep running. Change it in Projects before stopping servers.",
+        language: AppLocalization.shared.language)
       return
     }
     let candidates = requests.filter {

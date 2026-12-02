@@ -18,32 +18,47 @@ struct AuditPresentation {
     progress.completedAt != nil && recommendations.isEmpty && !isCleaning && cleanupResult == nil
   }
 
-  var title: String {
-    if isCleaning { return "Cleaning eligible caches" }
-    if progress.isRunning { return "Checking your Mac" }
-    if progress.startedAt == nil { return "Ready for a checkup" }
+  var title: String { localizedTitle(in: .en) }
+
+  func localizedTitle(in language: AppLanguage) -> String {
+    if isCleaning { return L10n.tr("Cleaning eligible caches", language: language) }
+    if progress.isRunning { return L10n.tr("Checking your Mac", language: language) }
+    if progress.startedAt == nil { return L10n.tr("Ready for a checkup", language: language) }
     if !recommendations.isEmpty {
-      return
-        "\(recommendations.count) \(recommendations.count == 1 ? "thing" : "things") worth doing"
+      return recommendations.count == 1
+        ? L10n.tr("1 thing worth doing", language: language)
+        : L10n.format("%d things worth doing", recommendations.count, language: language)
     }
-    if let cleanupResult, cleanupResult.outcome.skippedCount > 0 { return "Some caches were kept" }
+    if let cleanupResult, cleanupResult.outcome.skippedCount > 0 {
+      return L10n.tr("Some caches were kept", language: language)
+    }
     return progress.warnings.isEmpty
-      ? "Nothing worth cleaning right now" : "No actions in the checked locations"
+      ? L10n.tr("Nothing worth cleaning right now", language: language)
+      : L10n.tr("No actions in the checked locations", language: language)
   }
 
-  var detail: String {
+  var detail: String { localizedDetail(in: .en) }
+
+  func localizedDetail(in language: AppLanguage) -> String {
     if isCleaning {
-      return "\(cleaningCompleted) of \(cleaningTotal) caches checked before removal"
+      return L10n.format(
+        "%d of %d caches checked before removal", cleaningCompleted, cleaningTotal,
+        language: language)
     }
-    if progress.isRunning { return "Findings appear as each check finishes." }
+    if progress.isRunning {
+      return L10n.tr("Findings appear as each check finishes.", language: language)
+    }
     if progress.startedAt == nil {
-      return
-        "Finds what you can remove and what is slowing your Mac. Nothing changes until you choose."
+      return L10n.tr(
+        "Finds what you can remove and what is slowing your Mac. Nothing changes until you choose.",
+        language: language)
     }
-    if !progress.warnings.isEmpty { return "Some items were kept or could not be fully checked." }
+    if !progress.warnings.isEmpty {
+      return L10n.tr("Some items were kept or could not be fully checked.", language: language)
+    }
     return recommendations.isEmpty
-      ? "Checked rebuildable storage and current app activity."
-      : "Nothing is removed until you choose."
+      ? L10n.tr("Checked rebuildable storage and current app activity.", language: language)
+      : L10n.tr("Nothing is removed until you choose.", language: language)
   }
 }
 
@@ -78,6 +93,7 @@ extension AuditRecommendation {
 }
 
 struct OverviewCleanCard: View {
+  @ObservedObject private var localization = AppLocalization.shared
   let presentation: AuditPresentation
   let onCheck: () -> Void
   let onAction: (AuditAction) -> Void
@@ -113,14 +129,16 @@ struct OverviewCleanCard: View {
         }.frame(maxWidth: .infinity, alignment: .leading)
         HStack(spacing: 8) {
           Button(action: onCheck) {
-            Text(presentation.progress.startedAt == nil ? "Check my Mac" : "Check again")
+            Text(
+              presentation.progress.startedAt == nil
+                ? L10n.tr("Check my Mac") : L10n.tr("Check again"))
           }
           .blitzButton(.secondary)
           .controlSize(.small).fixedSize()
           .disabled(presentation.isBusy || presentation.isMutating)
-          .help("Audit only. Nothing is removed or stopped by this check.")
+          .help(L10n.tr("Audit only. Nothing is removed or stopped by this check."))
           if presentation.progress.startedAt != nil {
-            Button(showsChecks ? "Hide details" : "Check details") {
+            Button(showsChecks ? L10n.tr("Hide details") : L10n.tr("Check details")) {
               withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { showsChecks.toggle() }
             }.blitzButton(.quiet).controlSize(.small).fixedSize()
           }
@@ -129,12 +147,12 @@ struct OverviewCleanCard: View {
       if presentation.isCleaning {
         progressBar(
           completed: presentation.cleaningCompleted, total: presentation.cleaningTotal,
-          label: "caches checked"
+          label: L10n.tr("caches checked")
         ).padding(.horizontal, 16).padding(.bottom, 16)
       } else if presentation.progress.isRunning {
         progressBar(
           completed: presentation.progress.results.count, total: AuditCheck.allCases.count,
-          label: "checks finished"
+          label: L10n.tr("checks finished")
         ).padding(.horizontal, 16).padding(.bottom, 16)
       }
       if showsChecks {
@@ -146,23 +164,28 @@ struct OverviewCleanCard: View {
   }
 
   private var detailLine: String {
+    let lang = localization.language
+    let base = presentation.localizedDetail(in: lang)
     guard let date = presentation.progress.completedAt, !presentation.isBusy else {
-      return presentation.detail
+      return base
     }
-    return "Checked at \(date.formatted(date: .omitted, time: .shortened)). \(presentation.detail)"
+    return L10n.format(
+      "Checked at %@. %@", L10n.formattedDate(date, .dateTime.hour().minute(), language: lang),
+      base, language: lang)
   }
 
   @ViewBuilder private var headline: some View {
     let reward = presentation.rewardTotal
     if reward > 0, !presentation.isBusy {
       HStack(alignment: .firstTextBaseline, spacing: 8) {
-        Text("Up to \(ByteText.compact(reward)) to reclaim").font(
+        Text(L10n.format("Up to %@ to reclaim", ByteText.compact(reward))).font(
           .system(size: 15, weight: .semibold)
         ).monospacedDigit().contentTransition(.numericText())
       }.lineLimit(1)
         .accessibilityElement(children: .combine)
     } else {
-      Text(presentation.title).font(.system(size: 15, weight: .semibold))
+      Text(presentation.localizedTitle(in: localization.language))
+        .font(.system(size: 15, weight: .semibold))
         .fixedSize(horizontal: false, vertical: true)
     }
   }
@@ -176,7 +199,7 @@ struct OverviewCleanCard: View {
       }
     }.frame(height: 6)
       .animation(reduceMotion ? nil : .easeOut(duration: 0.3), value: ratio)
-      .accessibilityLabel("\(completed) of \(total) \(label)")
+      .accessibilityLabel(L10n.format("%d of %d %@", completed, total, label))
   }
 
   private var checkDetails: some View {
@@ -184,9 +207,11 @@ struct OverviewCleanCard: View {
       ForEach(AuditCheck.allCases, id: \.self) { check in
         VStack(alignment: .leading, spacing: 4) {
           HStack {
-            Label(check.rawValue, systemImage: check.symbol).font(BlitzType.label)
+            Label(
+              L10n.tr(check.rawValue, language: localization.language), systemImage: check.symbol
+            ).font(BlitzType.label)
             Spacer()
-            Text(presentation.progress.status(for: check))
+            Text(presentation.progress.status(for: check, language: localization.language))
               .font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
           }
           if let warnings = presentation.progress.results[check], !warnings.isEmpty {
@@ -206,13 +231,14 @@ struct OverviewCleanCard: View {
   private var moves: some View {
     VStack(alignment: .leading, spacing: 12) {
       HStack(alignment: .firstTextBaseline, spacing: 8) {
-        Text("Next moves").font(BlitzType.headline)
+        Text(L10n.tr("Next moves")).font(BlitzType.headline)
         Text("\(presentation.recommendations.count)").font(BlitzType.caption).monospacedDigit()
           .foregroundStyle(BlitzUI.tertiaryText)
         Spacer(minLength: 8)
         Text(
           presentation.progress.isRunning
-            ? "Ready actions are available now" : "Estimates · nothing changes until you choose"
+            ? L10n.tr("Ready actions are available now")
+            : L10n.tr("Estimates · nothing changes until you choose")
         )
         .font(BlitzType.caption).foregroundStyle(BlitzUI.tertiaryText)
       }
@@ -263,30 +289,39 @@ struct OverviewCleanCard: View {
     return VStack(alignment: .leading, spacing: 12) {
       VStack(alignment: .leading, spacing: 2) {
         if removed {
-          Text("\(ByteText.full(result.outcome.removedBytes)) removed").font(
+          Text(L10n.format("%@ removed", ByteText.full(result.outcome.removedBytes))).font(
             BlitzType.displayNumber
           )
           .foregroundStyle(BlitzUI.mint)
-          Text("From eligible caches").font(BlitzType.callout)
+          Text(L10n.tr("From eligible caches")).font(BlitzType.callout)
             .foregroundStyle(BlitzUI.secondaryText)
         } else {
-          Text("No caches were removed").font(BlitzType.title)
+          Text(L10n.tr("No caches were removed")).font(BlitzType.title)
         }
       }
       if let gain = result.outcome.availableGain {
         Text(
           gain > 0
-            ? "Disk space increased by \(ByteText.full(gain)). Other disk activity affects this reading."
-            : "No increase in available disk space was measured. Other activity affects this reading."
+            ? L10n.format(
+              "Disk space increased by %@. Other disk activity affects this reading.",
+              ByteText.full(gain))
+            : L10n.tr(
+              "No increase in available disk space was measured. Other activity affects this reading."
+            )
         )
         .font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
       }
       if result.outcome.skippedCount > 0 {
-        Text("\(result.outcome.skippedCount) kept after rechecking; see the reasons below.")
-          .font(BlitzType.caption).foregroundStyle(BlitzUI.warning)
+        Text(
+          L10n.format(
+            "%d kept after rechecking; see the reasons below.", result.outcome.skippedCount)
+        )
+        .font(BlitzType.caption).foregroundStyle(BlitzUI.warning)
       }
       if !result.notes.isEmpty {
-        Button(showsCleanupDetails ? "Hide skipped items" : "Why items were kept") {
+        Button(
+          showsCleanupDetails ? L10n.tr("Hide skipped items") : L10n.tr("Why items were kept")
+        ) {
           showsCleanupDetails.toggle()
         }.blitzButton(.quiet).controlSize(.small)
         if showsCleanupDetails {
@@ -298,8 +333,11 @@ struct OverviewCleanCard: View {
       }
       Text(
         result.outcome.availableGain == nil
-          ? "Disk-space change could not be measured."
-          : "\(result.date.formatted(date: .omitted, time: .shortened)) · Disk space checked again after cleanup"
+          ? L10n.tr("Disk-space change could not be measured.")
+          : L10n.format(
+            "%@ · Disk space checked again after cleanup",
+            L10n.formattedDate(
+              result.date, .dateTime.hour().minute(), language: localization.language))
       )
       .font(BlitzType.caption).foregroundStyle(BlitzUI.tertiaryText)
     }

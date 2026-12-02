@@ -22,11 +22,12 @@ struct AuditProgress: Equatable {
     }
   }
 
-  func status(for check: AuditCheck) -> String {
-    guard startedAt != nil else { return "Not checked" }
-    guard let warnings = results[check] else { return "Checking…" }
-    if warnings.isEmpty { return "Checked" }
-    return check == .docker ? "Unavailable" : "Partly checked"
+  func status(for check: AuditCheck, language: AppLanguage = .en) -> String {
+    guard startedAt != nil else { return L10n.tr("Not checked", language: language) }
+    guard let warnings = results[check] else { return L10n.tr("Checking…", language: language) }
+    if warnings.isEmpty { return L10n.tr("Checked", language: language) }
+    return check == .docker
+      ? L10n.tr("Unavailable", language: language) : L10n.tr("Partly checked", language: language)
   }
 
   mutating func begin(at date: Date) {
@@ -77,6 +78,10 @@ struct AuditFindings {
   let personalFiles: PersonalFileFindings
 
   var recommendations: [AuditRecommendation] {
+    recommendations(in: .en)
+  }
+
+  func recommendations(in language: AppLanguage) -> [AuditRecommendation] {
     guard progress.startedAt != nil else { return [] }
     var result: [AuditRecommendation] = []
     if progress.results[.resources] != nil {
@@ -89,20 +94,28 @@ struct AuditFindings {
           }
         result.append(
           .init(
-            id: "pressure", title: pressure.title, detail: pressure.action,
+            id: "pressure", title: L10n.tr(pressure.title, language: language),
+            detail: L10n.tr(pressure.action, language: language),
             symbol: "exclamationmark.circle",
             actionTitle: pressure.limit == .disk
-              ? "Review storage" : pressure.limit == .cpu ? "Review CPU" : "Review memory",
+              ? L10n.tr("Review storage", language: language)
+              : pressure.limit == .cpu
+                ? L10n.tr("Review CPU", language: language)
+                : L10n.tr("Review memory", language: language),
             action: action, priority: pressure.risk >= .critical ? 0 : 10, reward: nil))
       }
       if detachedCount > 0 {
         result.append(
           .init(
             id: "sessions",
-            title: "\(detachedCount) detached AI \(detachedCount == 1 ? "session" : "sessions")",
-            detail:
-              "Using \(ByteText.full(detachedBytes)) RAM. Review before quitting; work may still be running.",
-            symbol: "terminal", actionTitle: "Review sessions", action: .memory, priority: 30,
+            title: detachedCount == 1
+              ? L10n.tr("1 detached AI session", language: language)
+              : L10n.format("%d detached AI sessions", detachedCount, language: language),
+            detail: L10n.format(
+              "Using %@ RAM. Review before quitting; work may still be running.",
+              ByteText.full(detachedBytes), language: language),
+            symbol: "terminal", actionTitle: L10n.tr("Review sessions", language: language),
+            action: .memory, priority: 30,
             reward: nil))
       }
     }
@@ -110,49 +123,73 @@ struct AuditFindings {
       result.append(
         .init(
           id: "recovery",
-          title: "\(recoveryCount) \(recoveryCount == 1 ? "app is" : "apps are") stopped or frozen",
-          detail: "Review each app to resume it or check its response.",
-          symbol: "waveform.path.ecg", actionTitle: "Review apps", action: .recovery, priority: 5,
+          title: recoveryCount == 1
+            ? L10n.tr("1 app is stopped or frozen", language: language)
+            : L10n.format("%d apps are stopped or frozen", recoveryCount, language: language),
+          detail: L10n.tr(
+            "Review each app to resume it or check its response.", language: language),
+          symbol: "waveform.path.ecg", actionTitle: L10n.tr("Review apps", language: language),
+          action: .recovery, priority: 5,
           reward: nil))
     }
     if progress.results[.caches] != nil {
       if quickBytes > 0, canClean {
         result.append(
           .init(
-            id: "caches", title: "\(ByteText.full(quickBytes)) of old caches",
-            detail: "Permanently removes eligible caches. Apps rebuild them when needed.",
-            symbol: "archivebox", actionTitle: "Clean \(ByteText.full(quickBytes))",
+            id: "caches",
+            title: L10n.format("%@ of old caches", ByteText.full(quickBytes), language: language),
+            detail: L10n.tr(
+              "Permanently removes eligible caches. Apps rebuild them when needed.",
+              language: language),
+            symbol: "archivebox",
+            actionTitle: L10n.format("Clean %@", ByteText.full(quickBytes), language: language),
             action: .cleanCaches, priority: 20, reward: quickBytes))
       }
       if let bytes = cleanup.bytesBySource[.reports], bytes > 0 {
         result.append(
           .init(
-            id: "reports", title: "\(ByteText.full(bytes)) of old diagnostic reports",
-            detail: "Review reports older than 30 days before removing them.",
-            symbol: "doc.text", actionTitle: "Review reports", action: .cleanup(.caches),
+            id: "reports",
+            title: L10n.format(
+              "%@ of old diagnostic reports", ByteText.full(bytes), language: language),
+            detail: L10n.tr(
+              "Review reports older than 30 days before removing them.", language: language),
+            symbol: "doc.text", actionTitle: L10n.tr("Review reports", language: language),
+            action: .cleanup(.caches),
             priority: 70, reward: bytes))
       }
     }
     let oldFileCount = personalFiles.oldCount
     let oldFileBytes = personalFiles.oldBytes
-    let oldFileAge = personalFiles.oldAge
+    let oldFileAge = L10n.tr(personalFiles.oldAge, language: language)
     if progress.results[.oldFiles] != nil, personalFiles.largeBytes > 0 {
       result.append(
         .init(
           id: "large-files",
-          title: "\(ByteText.full(personalFiles.largeBytes)) in large personal files",
-          detail:
-            "\(personalFiles.largeCount.formatted()) videos, images, archives and folders. Pick what goes to the Trash.",
-          symbol: "film.stack", actionTitle: "Review files", action: .cleanup(.largeFiles),
+          title: L10n.format(
+            "%@ in large personal files", ByteText.full(personalFiles.largeBytes),
+            language: language),
+          detail: L10n.format(
+            "%@ videos, images, archives and folders. Pick what goes to the Trash.",
+            personalFiles.largeCount.formatted(), language: language),
+          symbol: "film.stack", actionTitle: L10n.tr("Review files", language: language),
+          action: .cleanup(.largeFiles),
           priority: 27, reward: personalFiles.largeBytes))
     }
     if progress.results[.oldFiles] != nil, oldFileCount > 0, oldFileBytes > 0 {
       result.append(
         .init(
-          id: "old-files", title: "\(ByteText.full(oldFileBytes)) of old downloads and screenshots",
-          detail:
-            "\(oldFileCount.formatted()) \(oldFileCount == 1 ? "item" : "items") unused for \(oldFileAge). They go to the Trash, with Undo.",
-          symbol: "clock.arrow.circlepath", actionTitle: "Review old files",
+          id: "old-files",
+          title: L10n.format(
+            "%@ of old downloads and screenshots", ByteText.full(oldFileBytes), language: language),
+          detail: oldFileCount == 1
+            ? L10n.format(
+              "1 item unused for %@. They go to the Trash, with Undo.", oldFileAge,
+              language: language)
+            : L10n.format(
+              "%@ items unused for %@. They go to the Trash, with Undo.",
+              oldFileCount.formatted(), oldFileAge, language: language),
+          symbol: "clock.arrow.circlepath",
+          actionTitle: L10n.tr("Review old files", language: language),
           action: .cleanup(.oldFiles), priority: 25, reward: oldFileBytes))
     }
     if progress.results[.docker] != nil, !cleanup.dockerUnavailable,
@@ -160,9 +197,14 @@ struct AuditFindings {
     {
       result.append(
         .init(
-          id: "docker", title: "\(ByteText.full(bytes)) reclaimable in Docker",
-          detail: "Unused images and build cache. Containers and volumes stay protected.",
-          symbol: "shippingbox", actionTitle: "Review Docker", action: .cleanup(.docker),
+          id: "docker",
+          title: L10n.format(
+            "%@ reclaimable in Docker", ByteText.full(bytes), language: language),
+          detail: L10n.tr(
+            "Unused images and build cache. Containers and volumes stay protected.",
+            language: language),
+          symbol: "shippingbox", actionTitle: L10n.tr("Review Docker", language: language),
+          action: .cleanup(.docker),
           priority: 40, reward: bytes))
     }
     if progress.results[.projects] != nil {
@@ -170,25 +212,36 @@ struct AuditFindings {
       if bytes > 0 {
         result.append(
           .init(
-            id: "projects", title: "\(ByteText.full(bytes)) of rebuildable project data",
-            detail: "Dependencies and folders that grew back. Choose what to remove.",
-            symbol: "folder", actionTitle: "Review projects",
+            id: "projects",
+            title: L10n.format(
+              "%@ of rebuildable project data", ByteText.full(bytes), language: language),
+            detail: L10n.tr(
+              "Dependencies and folders that grew back. Choose what to remove.", language: language),
+            symbol: "folder", actionTitle: L10n.tr("Review projects", language: language),
             action: .cleanup((cleanup.bytesBySource[.regrown] ?? 0) > 0 ? .regrown : .projects),
             priority: 50, reward: bytes))
       } else if progress.results[.projects]?.isEmpty == false {
         result.append(
           .init(
-            id: "projects-unchecked", title: "Finish checking project data",
-            detail: "Some folders could not be fully checked. Open Storage for a deeper scan.",
-            symbol: "folder", actionTitle: "Review projects", action: .cleanup(.projects),
+            id: "projects-unchecked",
+            title: L10n.tr("Finish checking project data", language: language),
+            detail: L10n.tr(
+              "Some folders could not be fully checked. Open Storage for a deeper scan.",
+              language: language),
+            symbol: "folder", actionTitle: L10n.tr("Review projects", language: language),
+            action: .cleanup(.projects),
             priority: 50, reward: nil))
       }
       if let bytes = cleanup.bytesBySource[.simulators], bytes > 0 {
         result.append(
           .init(
-            id: "simulators", title: "\(ByteText.full(bytes)) in shutdown simulators",
-            detail: "Deleting a simulated device also removes its apps and data.",
-            symbol: "iphone", actionTitle: "Review devices", action: .cleanup(.simulators),
+            id: "simulators",
+            title: L10n.format(
+              "%@ in shutdown simulators", ByteText.full(bytes), language: language),
+            detail: L10n.tr(
+              "Deleting a simulated device also removes its apps and data.", language: language),
+            symbol: "iphone", actionTitle: L10n.tr("Review devices", language: language),
+            action: .cleanup(.simulators),
             priority: 60, reward: bytes))
       }
     }

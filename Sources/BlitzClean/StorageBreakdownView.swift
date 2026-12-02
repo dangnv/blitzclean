@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct DeveloperCleanupView: View {
+  @ObservedObject private var localization = AppLocalization.shared
   @ObservedObject var model: StorageBreakdownModel
   @State private var ageThreshold = 0
   @State private var dependencyLimit = 20
@@ -78,7 +79,8 @@ struct DeveloperCleanupView: View {
         if listing.matches.isEmpty {
           BlitzEmptyRow(
             text: model.isScanning
-              ? "Scanning dependency folders…" : "No dependency folders match these filters",
+              ? L10n.tr("Scanning dependency folders…")
+              : L10n.tr("No dependency folders match these filters"),
             isLoading: model.isScanning)
         } else {
           LazyVStack(spacing: 0) {
@@ -86,7 +88,9 @@ struct DeveloperCleanupView: View {
           }
         }
         if listing.matches.count > dependencyLimit {
-          Button("Show next \(min(20, listing.matches.count - dependencyLimit)) folders") {
+          Button(
+            L10n.format("Show next %d folders", min(20, listing.matches.count - dependencyLimit))
+          ) {
             dependencyLimit += 20
           }.blitzButton(.quiet).controlSize(.small)
             .frame(maxWidth: .infinity, alignment: .leading).padding(12)
@@ -120,8 +124,9 @@ struct DeveloperCleanupView: View {
   }
 
   private func dependencyDetail(_ listing: Listing) -> String {
-    if !listing.all.isEmpty { return "\(listing.all.count) project folders" }
-    return model.isScanning ? "Scanning project folders…" : "No dependency folders found"
+    if !listing.all.isEmpty { return L10n.format("%d project folders", listing.all.count) }
+    return model.isScanning
+      ? L10n.tr("Scanning project folders…") : L10n.tr("No dependency folders found")
   }
 
   private func itemRow(_ item: StorageItem) -> some View {
@@ -138,41 +143,42 @@ struct DeveloperCleanupView: View {
     return VStack(spacing: 9) {
       HStack(spacing: 10) {
         BlitzSegmentedPicker(
-          title: "Status", options: [DependencyVisibility.canDelete, .inUse, .all],
+          title: L10n.tr("Status"), options: [DependencyVisibility.canDelete, .inUse, .all],
           selection: $dependencyVisibility,
           label: { value in
             switch value {
-            case .canDelete: "Can delete \(listing.deletableCount)"
-            case .inUse: "In use \(listing.inUseCount)"
-            case .all: "All \(listing.all.count)"
+            case .canDelete: L10n.format("Can delete %d", listing.deletableCount)
+            case .inUse: L10n.format("In use %d", listing.inUseCount)
+            case .all: L10n.format("All %d", listing.all.count)
             }
           }
         ).frame(width: 330)
-        BlitzSearchField(title: "Find a project or path", text: $dependencySearch)
+        BlitzSearchField(title: L10n.tr("Find a project or path"), text: $dependencySearch)
           .frame(minWidth: 180)
       }
       HStack(alignment: .top, spacing: 12) {
         BlitzSegmentedPicker(
-          title: "Age", options: [0, 7, 30, 90], selection: $ageThreshold,
-          label: { $0 == 0 ? "Any age" : "\($0)+ days" })
+          title: L10n.tr("Age"), options: [0, 7, 30, 90], selection: $ageThreshold,
+          label: { $0 == 0 ? L10n.tr("Any age") : L10n.format("%d+ days", $0) })
         BlitzSegmentedPicker(
-          title: "Sort", options: DependencySort.allCases, selection: $dependencySort,
-          label: { $0.rawValue }
+          title: L10n.tr("Sort"), options: DependencySort.allCases, selection: $dependencySort,
+          label: { L10n.tr($0.rawValue) }
         ).frame(width: 200)
       }
       HStack {
         Text(
-          "\(listing.displayed.count) of \(listing.matches.count) matches · "
-            + ByteText.full(listing.matches.reduce(0) { $0 + $1.bytes })
+          L10n.format(
+            "%d of %d matches · %@", listing.displayed.count, listing.matches.count,
+            ByteText.full(listing.matches.reduce(0) { $0 + $1.bytes }))
         )
         .font(BlitzType.caption).monospacedDigit().foregroundStyle(BlitzUI.secondaryText)
         Spacer()
-        Button("Select visible") {
+        Button(L10n.tr("Select visible")) {
           for item in selectable {
             model.setSelected(StorageSelection(path: item.path, isSelected: true))
           }
         }.blitzButton(.quiet).controlSize(.small).disabled(selectable.isEmpty)
-        Button("Clear selection") { model.clearSelection() }
+        Button(L10n.tr("Clear selection")) { model.clearSelection() }
           .blitzButton(.quiet).controlSize(.small).disabled(model.selectedPaths.isEmpty)
       }
     }
@@ -183,6 +189,7 @@ struct DeveloperCleanupView: View {
 }
 
 struct DeveloperCleanupActions: View {
+  @ObservedObject private var localization = AppLocalization.shared
   @ObservedObject var model: StorageBreakdownModel
   @State private var showsConfirmation = false
 
@@ -192,21 +199,24 @@ struct DeveloperCleanupActions: View {
     VStack(spacing: 0) {
       if !selected.isEmpty || model.isCleaning || model.cleanupMessage != nil {
         StorageActionBar(
-          summary: "\(selected.count) selected · \(ByteText.full(bytes))",
+          summary: L10n.format("%d selected · %@", selected.count, ByteText.full(bytes)),
           progress: model.isCleaning
-            ? "Deleting \(model.cleanupCompletedCount) of \(model.cleanupTotalCount)" : nil,
-          message: model.cleanupMessage, actionTitle: "Review selected…",
+            ? L10n.format(
+              "Deleting %d of %d", model.cleanupCompletedCount, model.cleanupTotalCount) : nil,
+          message: model.cleanupMessage, actionTitle: L10n.tr("Review selected…"),
           emphasis: .accent, isDisabled: selected.isEmpty || model.isCleaning,
           action: { showsConfirmation = true }
         ).padding(.horizontal, BlitzUI.pagePadding).background(BlitzUI.panelBackground)
       }
       if showsConfirmation {
         BlitzConfirmation(
-          title: "Delete selected items permanently?",
-          message:
-            "\(selected.count) items, \(ByteText.full(bytes)). This cannot be undone. Rebuild and activity checks run before deletion; changed or busy items are skipped.\n\n"
-            + selected.map(\.path).joined(separator: "\n"),
+          title: L10n.tr("Delete selected items permanently?"),
+          message: L10n.format(
+            "%d items, %@. This cannot be undone. Rebuild and activity checks run before deletion; changed or busy items are skipped.",
+            selected.count, ByteText.full(bytes))
+            + "\n\n" + selected.map(\.path).joined(separator: "\n"),
           confirmTitle: "Delete permanently",
+          confirmSymbol: "trash",
           onConfirm: {
             showsConfirmation = false
             model.cleanSelected()
@@ -217,6 +227,7 @@ struct DeveloperCleanupActions: View {
 }
 
 private struct CleanupItemRow: View {
+  @ObservedObject private var localization = AppLocalization.shared
   let item: StorageItem
   let isSelected: Bool
   let onSelectionChange: (StorageSelection) -> Void
@@ -228,7 +239,7 @@ private struct CleanupItemRow: View {
     VStack(spacing: 0) {
       HStack(spacing: 12) {
         Toggle(
-          "Select \(item.name)",
+          L10n.format("Select %@", item.name),
           isOn: Binding(
             get: { isSelected },
             set: { value in
@@ -248,17 +259,20 @@ private struct CleanupItemRow: View {
 
         BlitzTrailingValue(
           value: item.lastActivityAt.map {
-            $0.formatted(.relative(presentation: .named))
-          } ?? "Unknown",
-          detail: "project changed"
+            L10n.relativeDate($0, language: localization.language)
+          } ?? L10n.tr("Unknown"),
+          detail: L10n.tr("project changed")
         )
         .frame(width: 110, alignment: .trailing)
         .help(
-          item.lastActivityAt?.formatted(date: .abbreviated, time: .shortened)
-            ?? "Project activity could not be fully checked")
+          item.lastActivityAt.map {
+            L10n.formattedDate(
+              $0, .dateTime.month(.abbreviated).day().year().hour().minute(),
+              language: localization.language)
+          } ?? L10n.tr("Project activity could not be fully checked"))
 
         if let processes = item.activeProcesses, !processes.isEmpty {
-          BlitzStatusBadge(title: "\(processes.count) running", tone: .warning)
+          BlitzStatusBadge(title: L10n.format("%d running", processes.count), tone: .warning)
         } else if case .blocked = item.cleanupAvailability {
           StorageAvailabilityLabel(availability: item.cleanupAvailability)
         }
@@ -266,16 +280,19 @@ private struct CleanupItemRow: View {
         BlitzTrailingValue(
           value: ByteText.full(item.bytes),
           detail: item.contentBytes.flatMap {
-            $0 < item.bytes ? "\(ByteText.full($0)) file data" : nil
+            $0 < item.bytes ? L10n.format("%@ file data", ByteText.full($0)) : nil
           }
         )
         .frame(width: 110, alignment: .trailing)
         .help(diskUsageHelp)
 
-        BlitzActionMenu(label: "Actions for \(item.name)") {
-          Button("Show in Finder") { Finder.reveal(item.path) }
+        BlitzActionMenu(label: L10n.format("Actions for %@", item.name)) {
+          Button(L10n.tr("Show in Finder")) { Finder.reveal(item.path) }
           if let processes = item.activeProcesses, !processes.isEmpty {
-            Button(showsProcesses ? "Hide running processes" : "Show running processes") {
+            Button(
+              showsProcesses
+                ? L10n.tr("Hide running processes") : L10n.tr("Show running processes")
+            ) {
               showsProcesses.toggle()
             }
           }
@@ -302,15 +319,17 @@ private struct CleanupItemRow: View {
 
   private var diskUsageHelp: String {
     guard let contentBytes = item.contentBytes, contentBytes < item.bytes else {
-      return "Space this folder consumes on the drive."
+      return L10n.tr("Space this folder consumes on the drive.")
     }
 
-    return "The drive reserves whole storage blocks for every file. "
-      + "Thousands of tiny dependency files can therefore consume more disk space than their file data."
+    return L10n.tr(
+      "The drive reserves whole storage blocks for every file. Thousands of tiny dependency files can therefore consume more disk space than their file data."
+    )
   }
 }
 
 private struct RunningProcessesDetail: View {
+  @ObservedObject private var localization = AppLocalization.shared
   let item: StorageItem
   let processes: [ProjectProcessInfo]
   let isStopping: Bool
@@ -320,15 +339,15 @@ private struct RunningProcessesDetail: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 9) {
       HStack {
-        Label("Processes using this project", systemImage: "terminal.fill")
+        Label(L10n.tr("Processes using this project"), systemImage: "terminal.fill")
           .font(BlitzType.captionEmphasis)
         Spacer()
 
         if isStopping {
           ProgressView().controlSize(.small)
-          Text("Stopping…").font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
+          Text(L10n.tr("Stopping…")).font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
         } else {
-          Button("Stop and select…") { reviewingStop = true }
+          Button(L10n.tr("Stop and select…")) { reviewingStop = true }
             .blitzButton(.secondary).controlSize(.small)
         }
       }
@@ -339,7 +358,7 @@ private struct RunningProcessesDetail: View {
           Text("PID \(process.processID)").monospacedDigit()
             .foregroundStyle(BlitzUI.secondaryText)
           Spacer()
-          Text(process.listeningPorts.isEmpty ? "No listening ports" : portList(process))
+          Text(process.listeningPorts.isEmpty ? L10n.tr("No listening ports") : portList(process))
             .monospacedDigit().foregroundStyle(BlitzUI.secondaryText)
         }
         .font(BlitzType.caption)
@@ -347,10 +366,12 @@ private struct RunningProcessesDetail: View {
 
       if reviewingStop {
         BlitzConfirmation(
-          title: "Stop running processes?",
-          message:
-            "Stopping these listed processes can discard unsaved work. Dependencies are selected only after a rescan.",
+          title: L10n.tr("Stop running processes?"),
+          message: L10n.tr(
+            "Stopping these listed processes can discard unsaved work. Dependencies are selected only after a rescan."
+          ),
           confirmTitle: "Stop and select",
+          confirmSymbol: "stop.fill",
           onConfirm: {
             reviewingStop = false
             onStopAndSelect(item)
@@ -367,19 +388,24 @@ private struct RunningProcessesDetail: View {
   }
 
   private func portList(_ process: ProjectProcessInfo) -> String {
-    "Ports "
-      + process.listeningPorts.map { port in
+    L10n.format(
+      "Ports %@",
+      process.listeningPorts.map { port in
         ":\(port)"
-      }.joined(separator: ", ")
+      }.joined(separator: ", "))
   }
 }
 
 private struct DependencyLegend: View {
+  @ObservedObject private var localization = AppLocalization.shared
   var body: some View {
     VStack(alignment: .leading, spacing: 7) {
       Label {
         Text(
-          "In use · protected: a dev server, Terminal, Codex, or another app is using the project.")
+          L10n.tr(
+            "In use · protected: a dev server, Terminal, Codex, or another app is using the project."
+          )
+        )
       } icon: {
         Image(systemName: "lock.fill")
           .foregroundStyle(BlitzUI.warning)
@@ -387,7 +413,9 @@ private struct DependencyLegend: View {
 
       Label {
         Text(
-          "On disk is the space consumed. Tiny dependency files can use more space than their file data."
+          L10n.tr(
+            "On disk is the space consumed. Tiny dependency files can use more space than their file data."
+          )
         )
       } icon: {
         Image(systemName: "externaldrive.fill")
@@ -422,6 +450,7 @@ private enum DependencyVisibility: String, CaseIterable, Identifiable {
 }
 
 private struct StorageAvailabilityLabel: View {
+  @ObservedObject private var localization = AppLocalization.shared
   let availability: StorageCleanupAvailability?
 
   var body: some View {
@@ -431,33 +460,35 @@ private struct StorageAvailabilityLabel: View {
   private var label: String {
     switch availability {
     case .ready:
-      return "Selectable"
+      return L10n.tr("Selectable")
     case .blocked(let reason):
       return blockedLabel(reason)
     case nil:
-      return "Review"
+      return L10n.tr("Review")
     }
   }
 
   private var helpText: String {
     switch availability {
     case .ready:
-      return "This dependency folder can be selected and reinstalled from the project lockfile."
+      return L10n.tr(
+        "This dependency folder can be selected and reinstalled from the project lockfile.")
     case .blocked(let reason):
       return blockedHelp(reason)
     case nil:
-      return "\(AppBrand.name) cannot verify that this item is safe to delete automatically."
+      return L10n.format(
+        "%@ cannot verify that this item is safe to delete automatically.", AppBrand.name)
     }
   }
 
   private func blockedLabel(_ reason: String) -> String {
     switch reason {
     case "Project is in use":
-      return "In use · protected"
+      return L10n.tr("In use · protected")
     case "No exact reinstall lock":
-      return "Lockfile missing"
+      return L10n.tr("Lockfile missing")
     case "Missing package.json":
-      return "Not a project"
+      return L10n.tr("Not a project")
     default:
       return reason
     }
@@ -466,13 +497,13 @@ private struct StorageAvailabilityLabel: View {
   private func blockedHelp(_ reason: String) -> String {
     switch reason {
     case "Project is in use":
-      return
-        "A running process has this project open. Stop its dev server or task, then scan again."
+      return L10n.tr(
+        "A running process has this project open. Stop its dev server or task, then scan again.")
     case "No exact reinstall lock":
-      return
-        "No npm, pnpm, Yarn, or Bun lockfile was found, so an exact reinstall is not guaranteed."
+      return L10n.tr(
+        "No npm, pnpm, Yarn, or Bun lockfile was found, so an exact reinstall is not guaranteed.")
     case "Missing package.json":
-      return "No package.json was found for this dependency folder."
+      return L10n.tr("No package.json was found for this dependency folder.")
     default:
       return reason
     }
@@ -488,6 +519,7 @@ private struct StorageAvailabilityLabel: View {
 }
 
 struct DockerStorageView: View {
+  @ObservedObject private var localization = AppLocalization.shared
   @ObservedObject var model: DockerStorageModel
   @State private var showsConfirmation = false
 
@@ -504,22 +536,26 @@ struct DockerStorageView: View {
           if category.id != snapshot.categories.last?.id { BlitzRowDivider(leading: 52) }
         }
         Text(
-          "\(ByteText.full(snapshot.totalBytes)) reported by Docker · updated \(snapshot.updatedAt.formatted(.relative(presentation: .named)))"
+          L10n.format(
+            "%@ reported by Docker · updated %@", ByteText.full(snapshot.totalBytes),
+            L10n.relativeDate(snapshot.updatedAt, language: localization.language))
         )
         .font(BlitzType.caption).foregroundStyle(BlitzUI.tertiaryText)
         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16)
         .padding(.vertical, 10)
       } else if model.isRefreshing {
         BlitzEmptyRow(
-          text: "Reading images, containers, volumes, and build cache…", isLoading: true)
+          text: L10n.tr("Reading images, containers, volumes, and build cache…"), isLoading: true)
       } else if !model.isInstalled {
-        BlitzEmptyRow(text: "Docker Desktop is not installed", isLoading: false)
+        BlitzEmptyRow(text: L10n.tr("Docker Desktop is not installed"), isLoading: false)
       }
       if model.snapshot != nil || model.isCleaning || model.cleanupMessage != nil {
         StorageActionBar(
-          summary: "Up to \(ByteText.full(reclaimable)) eligible · dangling images and build cache",
-          progress: model.isCleaning ? "Deleting dangling Docker images and build cache…" : nil,
-          message: model.cleanupMessage, actionTitle: "Review Docker cleanup…",
+          summary: L10n.format(
+            "Up to %@ eligible · dangling images and build cache", ByteText.full(reclaimable)),
+          progress: model.isCleaning
+            ? L10n.tr("Deleting dangling Docker images and build cache…") : nil,
+          message: model.cleanupMessage, actionTitle: L10n.tr("Review Docker cleanup…"),
           emphasis: .secondary,
           isDisabled: reclaimable == 0 || model.isCleaning || model.isRefreshing,
           action: { showsConfirmation = true }
@@ -527,10 +563,12 @@ struct DockerStorageView: View {
       }
       if showsConfirmation {
         BlitzConfirmation(
-          title: "Delete dangling Docker images and build cache?",
-          message:
-            "Up to \(ByteText.full(reclaimable)) is eligible. Tagged images, containers and database volumes are preserved. Actual free-space gain can differ.",
+          title: L10n.tr("Delete dangling Docker images and build cache?"),
+          message: L10n.format(
+            "Up to %@ is eligible. Tagged images, containers and database volumes are preserved. Actual free-space gain can differ.",
+            ByteText.full(reclaimable)),
           confirmTitle: "Delete dangling images and cache",
+          confirmSymbol: "trash",
           onConfirm: {
             showsConfirmation = false
             model.cleanRebuildable()
@@ -542,28 +580,39 @@ struct DockerStorageView: View {
 }
 
 private struct DockerCategoryRow: View {
+  @ObservedObject private var localization = AppLocalization.shared
   let category: DockerStorageCategory
 
   var body: some View {
     HStack(spacing: 12) {
       Image(systemName: systemImage).foregroundStyle(BlitzUI.secondaryText).frame(width: 26)
       VStack(alignment: .leading, spacing: 3) {
-        Text(category.name).font(BlitzType.rowTitle)
-        Text("\(category.totalCount) total · \(category.activeCount) active")
+        Text(localizedCategoryName).font(BlitzType.rowTitle)
+        Text(L10n.format("%d total · %d active", category.totalCount, category.activeCount))
           .font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
       }
       Spacer()
       if category.isProtected {
-        BlitzStatusBadge(title: "Protected", tone: .muted)
+        BlitzStatusBadge(title: L10n.tr("Protected"), tone: .muted)
       }
       BlitzTrailingValue(
         value: ByteText.full(category.sizeBytes),
         detail: category.reclaimableBytes > 0
-          ? "\(ByteText.full(category.reclaimableBytes)) Docker estimate" : nil
+          ? L10n.format("%@ Docker estimate", ByteText.full(category.reclaimableBytes)) : nil
       ).frame(width: 150, alignment: .trailing)
     }
     .padding(.horizontal, 16)
     .padding(.vertical, 12)
+  }
+
+  private var localizedCategoryName: String {
+    switch category.id {
+    case "images": L10n.tr("Docker images")
+    case "containers": L10n.tr("Containers")
+    case "volumes": L10n.tr("Volumes")
+    case "build-cache": L10n.tr("Build cache")
+    default: category.name
+    }
   }
 
   private var systemImage: String {

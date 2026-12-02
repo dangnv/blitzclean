@@ -43,6 +43,16 @@ enum MenuBarMemoryDisplay: String, CaseIterable {
     let suffix = self == .available ? " free" : self == .used ? " used" : ""
     return value(snapshot) + suffix
   }
+
+  func localizedMenuValue(_ snapshot: SystemSnapshot, language: AppLanguage? = nil) -> String {
+    guard snapshot.ramTotal > 0 else { return "—" }
+    let amount = value(snapshot)
+    switch self {
+    case .available: return L10n.format("%@ free", amount, language: language)
+    case .used: return L10n.format("%@ used", amount, language: language)
+    case .percentage: return amount
+    }
+  }
 }
 
 struct MenuBarStatusTextInput {
@@ -82,6 +92,7 @@ enum MenuBarStatusText {
 }
 
 struct MenuBarHealthLabel: View {
+  @ObservedObject private var localization = AppLocalization.shared
   @Environment(\.openWindow) private var openWindow
   @EnvironmentObject private var navigation: CleanNavigation
   let snapshot: SystemSnapshot
@@ -100,7 +111,7 @@ struct MenuBarHealthLabel: View {
       nsImage: MenuBarLabelRenderer.cached(
         .init(
           key:
-            "\(accessibilityLabel)|\(risk)|\(showHealth)|\(besideRelease)|\(updates.version ?? "")|\(NSApp?.effectiveAppearance.name.rawValue ?? "")",
+            "\(accessibilityLabel)|\(localization.language.rawValue)|\(risk)|\(showHealth)|\(besideRelease)|\(updates.version ?? "")|\(NSApp?.effectiveAppearance.name.rawValue ?? "")",
           content: { metrics }, colored: true))
     )
     .accessibilityElement(children: .ignore)
@@ -146,7 +157,8 @@ struct MenuBarHealthLabel: View {
     return MenuBarMetrics(
       snapshot: snapshot, risk: risk, updateVersion: updates.version, showHealth: showHealth,
       showCPU: showCPU && !besideRelease, showMemory: showMemory && !besideRelease,
-      showDisk: showDisk && !besideRelease, memoryDisplay: memoryDisplay)
+      showDisk: showDisk && !besideRelease, memoryDisplay: memoryDisplay,
+      language: localization.language)
   }
 
   private var accessibilityLabel: String {
@@ -169,6 +181,7 @@ struct MenuBarMetrics: View {
   let showMemory: Bool
   let showDisk: Bool
   let memoryDisplay: MenuBarMemoryDisplay
+  var language: AppLanguage? = nil
 
   var body: some View {
     HStack(spacing: 8) {
@@ -186,7 +199,7 @@ struct MenuBarMetrics: View {
       if showMemory {
         MenuBarMetric(
           title: "RAM",
-          value: memoryDisplay.menuValue(snapshot),
+          value: memoryDisplay.localizedMenuValue(snapshot, language: language),
           tone: risk > .normal ? risk.tone : snapshot.memoryPressure.tone, colored: showHealth)
       }
       if showDisk {
@@ -305,6 +318,7 @@ enum MenuBarLabelRenderer {
 }
 
 struct MenuBarDisplayControls: View {
+  @ObservedObject private var localization = AppLocalization.shared
   @AppStorage(MenuBarPreferenceKey.showHealth) private var showHealth = true
   @AppStorage(MenuBarPreferenceKey.showCPU) private var showCPU = true
   @AppStorage(MenuBarPreferenceKey.showMemory) private var showMemory = true
@@ -315,19 +329,19 @@ struct MenuBarDisplayControls: View {
   var body: some View {
     let shown = [showCPU, showMemory, showDisk].filter { $0 }.count
     Group {
-      Toggle("CPU", isOn: $showCPU).disabled(showCPU && shown == 1)
-      Toggle("Memory", isOn: $showMemory).disabled(showMemory && shown == 1)
+      Toggle(L10n.tr("CPU"), isOn: $showCPU).disabled(showCPU && shown == 1)
+      Toggle(L10n.tr("Memory"), isOn: $showMemory).disabled(showMemory && shown == 1)
       if showMemory {
         BlitzSegmentedPicker(
-          title: "Memory value", options: MenuBarMemoryDisplay.allCases,
-          selection: $memoryDisplay, label: { $0.label }
+          title: L10n.tr("Memory value"), options: MenuBarMemoryDisplay.allCases,
+          selection: $memoryDisplay, label: { L10n.tr($0.label) }
         )
         .frame(maxWidth: 360)
-        .help("Available memory includes memory macOS can reclaim for apps.")
+        .help(L10n.tr("Available memory includes memory macOS can reclaim for apps."))
       }
-      Toggle("Disk free", isOn: $showDisk).disabled(showDisk && shown == 1)
-      Toggle("Status colors", isOn: $showHealth).disabled(shown == 0)
+      Toggle(L10n.tr("Disk free"), isOn: $showDisk).disabled(showDisk && shown == 1)
+      Toggle(L10n.tr("Status colors"), isOn: $showHealth).disabled(shown == 0)
     }.toggleStyle(BlitzSwitchStyle())
-      .help(shown == 1 ? "Keep at least one value in the menu bar." : "")
+      .help(shown == 1 ? L10n.tr("Keep at least one value in the menu bar.") : "")
   }
 }

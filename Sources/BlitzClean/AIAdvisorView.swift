@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct AIAdvisorView: View {
+  @ObservedObject private var localization = AppLocalization.shared
   @ObservedObject var model: AIAdvisorModel
   @ObservedObject var monitor: SystemMonitor
   @ObservedObject var memory: MemoryRescueModel
@@ -42,6 +43,7 @@ struct AIAdvisorView: View {
       if let action = pending {
         BlitzConfirmation(
           title: action.title, message: action.message, confirmTitle: action.confirmTitle,
+          confirmSymbol: action.confirmSymbol,
           onConfirm: {
             pending = nil
             action.perform()
@@ -54,16 +56,17 @@ struct AIAdvisorView: View {
     HStack(alignment: .center, spacing: 14) {
       BlitzIconTile(symbol: "sparkles", tone: model.isDiagnosing ? .working : .good, size: 36)
       VStack(alignment: .leading, spacing: 3) {
-        Text("On-demand AI Diagnosis").font(BlitzType.headline)
+        Text(L10n.tr("On-demand AI Diagnosis")).font(BlitzType.headline)
         Text(
-          "Runs only when you click Diagnose. Sends a sanitized summary (no env vars or secrets) "
-            + "and never executes actions without your confirmation."
+          L10n.tr(
+            "Runs only when you click Diagnose. Sends a sanitized summary (no env vars or secrets) and never executes actions without your confirmation."
+          )
         )
         .font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
         .fixedSize(horizontal: false, vertical: true)
       }
       Spacer(minLength: 12)
-      Button(showProviderSettings ? "Hide Provider" : providerSummary) {
+      Button(showProviderSettings ? L10n.tr("Hide Provider") : providerSummary) {
         showProviderSettings.toggle()
       }.blitzButton(.secondary).controlSize(.small)
     }.blitzCard(padding: 16)
@@ -72,25 +75,26 @@ struct AIAdvisorView: View {
   private var providerSummary: String {
     switch model.config.provider {
     case .localCLI: model.config.cliTool.title
-    default: model.config.provider.rawValue
+    default: model.config.provider.localizedTitle
     }
   }
 
   private var providerSettingsCard: some View {
     VStack(alignment: .leading, spacing: 14) {
-      BlitzGroupLabel(title: "AI Provider")
+      BlitzGroupLabel(title: L10n.tr("AI Provider"))
       BlitzSegmentedPicker(
-        title: "Provider", options: AIAdvisorProvider.allCases,
+        title: L10n.tr("Provider"), options: AIAdvisorProvider.allCases,
         selection: Binding(
           get: { model.config.provider },
           set: { model.updateProvider($0) }),
-        label: { $0.rawValue }
+        label: { $0.localizedTitle }
       )
 
       if model.config.provider == .localCLI {
         let installed = AIAdvisorCLITool.installedTools()
         HStack(spacing: 12) {
-          Text("Installed CLI").font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
+          Text(L10n.tr("Installed CLI")).font(BlitzType.caption)
+            .foregroundStyle(BlitzUI.secondaryText)
           BlitzSegmentedPicker(
             title: "CLI Tool", options: AIAdvisorCLITool.allCases,
             selection: Binding(
@@ -103,38 +107,40 @@ struct AIAdvisorView: View {
           ).frame(maxWidth: 320)
           Spacer()
           if installed.contains(model.config.cliTool) {
-            BlitzStatusBadge(title: "Ready", tone: .good)
+            BlitzStatusBadge(title: L10n.tr("Ready"), tone: .good)
           } else {
-            BlitzStatusBadge(title: "Not found", tone: .warning)
+            BlitzStatusBadge(title: L10n.tr("Not found"), tone: .warning)
           }
         }
         Text(
-          "Uses your already-authenticated CLI in an isolated read-only mode (no separate API key). "
-            + "The CLI still sends the sanitized snapshot to its remote AI provider."
+          L10n.tr(
+            "Uses your already-authenticated CLI in an isolated read-only mode (no separate API key). The CLI still sends the sanitized snapshot to its remote AI provider."
+          )
         ).font(BlitzType.caption).foregroundStyle(BlitzUI.tertiaryText)
       } else {
         VStack(alignment: .leading, spacing: 10) {
           HStack(spacing: 10) {
-            Text("Base URL").font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
+            Text(L10n.tr("Base URL")).font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
               .frame(width: 72, alignment: .leading)
             TextField(model.config.provider.defaultBaseURL, text: $model.config.baseURL)
               .textFieldStyle(.roundedBorder)
               .onSubmit { model.saveConfig() }
           }
           HStack(spacing: 10) {
-            Text("Model").font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
+            Text(L10n.tr("Model")).font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
               .frame(width: 72, alignment: .leading)
             TextField(model.config.provider.defaultModel, text: $model.config.model)
               .textFieldStyle(.roundedBorder)
               .onSubmit { model.saveConfig() }
           }
           HStack(spacing: 10) {
-            Text("API Key").font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
+            Text(L10n.tr("API Key")).font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
               .frame(width: 72, alignment: .leading)
-            SecureField("Stored securely in macOS Keychain", text: $model.config.apiKey)
+            SecureField(L10n.tr("Stored securely in macOS Keychain"), text: $model.config.apiKey)
               .textFieldStyle(.roundedBorder)
               .onSubmit { model.saveConfig() }
-            Button("Save") { model.saveConfig() }.blitzButton(.secondary).controlSize(.small)
+            Button(L10n.tr("Save")) { model.saveConfig() }.blitzButton(.secondary)
+              .controlSize(.small)
           }
         }
       }
@@ -145,7 +151,7 @@ struct AIAdvisorView: View {
     VStack(alignment: .leading, spacing: 12) {
       HStack(spacing: 10) {
         TextField(
-          "Ask why your Mac is slow, or what is safe to stop…", text: $model.question
+          L10n.tr("Ask why your Mac is slow, or what is safe to stop…"), text: $model.question
         )
         .textFieldStyle(.roundedBorder)
         .onSubmit { runDiagnosis(nil) }
@@ -162,7 +168,7 @@ struct AIAdvisorView: View {
       HStack(spacing: 8) {
         ForEach(AIAdvisorModel.quickPrompts, id: \.self) { prompt in
           Button(shortPrompt(prompt)) {
-            runDiagnosis(prompt)
+            runDiagnosis(L10n.tr(prompt))
           }
           .blitzButton(.secondary)
           .controlSize(.small)
@@ -170,7 +176,7 @@ struct AIAdvisorView: View {
         }
         Spacer()
         if model.lastSnapshot != nil {
-          Button(showSnapshotPreview ? "Hide Snapshot" : "Inspect Snapshot") {
+          Button(showSnapshotPreview ? L10n.tr("Hide Snapshot") : L10n.tr("Inspect Snapshot")) {
             showSnapshotPreview.toggle()
           }.blitzButton(.quiet).controlSize(.small)
         }
@@ -180,7 +186,7 @@ struct AIAdvisorView: View {
 
   private var diagnosingCard: some View {
     VStack(alignment: .leading, spacing: 10) {
-      Text("Collecting live vitals and analyzing with \(providerSummary)…")
+      Text(L10n.format("Collecting live vitals and analyzing with %@…", providerSummary))
         .font(BlitzType.callout).foregroundStyle(BlitzUI.supportingText)
       BlitzProgressBar(fraction: nil, height: 6)
     }.blitzCard(padding: 16)
@@ -197,7 +203,7 @@ struct AIAdvisorView: View {
   private func diagnosisCard(_ text: String) -> some View {
     VStack(alignment: .leading, spacing: 10) {
       HStack {
-        BlitzGroupLabel(title: "Diagnosis")
+        BlitzGroupLabel(title: L10n.tr("Diagnosis"))
         Spacer()
         if let at = model.lastDiagnosedAt {
           Text(at, format: .dateTime.hour().minute().second())
@@ -215,9 +221,9 @@ struct AIAdvisorView: View {
   private var actionsSection: some View {
     VStack(alignment: .leading, spacing: 10) {
       BlitzSectionHeader(
-        title: "Proposed actions (requires confirmation)", count: model.actions.count
+        title: L10n.tr("Proposed actions (requires confirmation)"), count: model.actions.count
       ) {
-        Text("All actions route through BlitzClean safety checks").font(BlitzType.caption)
+        Text(L10n.tr("All actions route through BlitzClean safety checks")).font(BlitzType.caption)
           .foregroundStyle(BlitzUI.tertiaryText)
       }
       VStack(spacing: 0) {
@@ -251,29 +257,35 @@ struct AIAdvisorView: View {
       }.frame(maxWidth: .infinity, alignment: .leading)
 
       if let outcome, outcome.succeeded {
-        BlitzStatusBadge(title: "Done", tone: .good)
+        BlitzStatusBadge(title: L10n.tr("Done"), tone: .good)
       } else {
         Button {
           let generation = model.diagnosisGeneration
           let detailNote: String =
             if action.kind == .shutdownSimulators, !model.bootedSimulators.isEmpty {
-              "Devices: \(model.bootedSimulators.map { "\($0.name) (\($0.runtime))" }.joined(separator: ", "))."
+              L10n.format(
+                "Devices: %@.",
+                model.bootedSimulators.map { "\($0.name) (\($0.runtime))" }
+                  .joined(separator: ", "))
             } else if !action.reason.isEmpty {
               action.reason
             } else {
-              "Runs through BlitzClean's identity-verified executor."
+              L10n.tr("Runs through BlitzClean's identity-verified executor.")
             }
           pending = .init(
             title: "\(action.title)?",
             message: "\(action.title) · \(action.risk.label)\n\n\(detailNote)",
-            confirmTitle: action.kind.buttonTitle,
+            confirmTitle: action.kind.canonicalButtonTitle,
+            confirmSymbol: action.kind.symbol,
             perform: {
               model.execute(
                 action, expectedGeneration: generation,
                 memory: memory, processes: processes, monitor: monitor)
             })
         } label: {
-          BlitzActionLabel(title: busy ? "Running…" : action.kind.buttonTitle)
+          BlitzActionLabel(
+            title: busy ? "Running…" : action.kind.canonicalButtonTitle,
+            symbol: busy ? nil : action.kind.symbol)
         }
         .blitzButton(action.risk == .safe ? .secondary : .emphasized)
         .controlSize(.small)
@@ -284,7 +296,7 @@ struct AIAdvisorView: View {
 
   private func snapshotCard(_ snapshot: String) -> some View {
     VStack(alignment: .leading, spacing: 8) {
-      BlitzGroupLabel(title: "Sanitized Snapshot Sent to AI")
+      BlitzGroupLabel(title: L10n.tr("Sanitized Snapshot Sent to AI"))
       Text(snapshot)
         .font(.system(.caption, design: .monospaced))
         .foregroundStyle(BlitzUI.secondaryText)
@@ -298,8 +310,8 @@ struct AIAdvisorView: View {
   }
 
   private func shortPrompt(_ prompt: String) -> String {
-    if prompt.hasPrefix("Why is my Mac") { return "Why is my Mac slow?" }
-    if prompt.hasPrefix("Give me a safe") { return "Safe RAM cleanup" }
-    return "Audit VMs & background"
+    if prompt.hasPrefix("Why is my Mac") { return L10n.tr("Why is my Mac slow?") }
+    if prompt.hasPrefix("Give me a safe") { return L10n.tr("Safe RAM cleanup") }
+    return L10n.tr("Audit VMs & background")
   }
 }

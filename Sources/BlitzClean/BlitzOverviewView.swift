@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct BlitzOverviewView: View {
+  @ObservedObject private var localization = AppLocalization.shared
   @ObservedObject var monitor: SystemMonitor
   @ObservedObject var memory: MemoryRescueModel
   @ObservedObject var repeats: RepeatCleanupModel
@@ -34,15 +35,18 @@ struct BlitzOverviewView: View {
           worktrees: worktrees, restarts: restarts,
           pending: $pending)
         if audit.progress.startedAt == nil {
-          Button("Run a full checkup") { audit.check(models) }
+          Button(L10n.tr("Run a full checkup")) { audit.check(models) }
             .blitzButton(.quiet).controlSize(.small)
             .help(
-              "Looks for everything you can remove and everything slowing your Mac. Nothing changes until you choose."
+              L10n.tr(
+                "Looks for everything you can remove and everything slowing your Mac. Nothing changes until you choose."
+              )
             )
         } else {
           OverviewCleanCard(
             presentation: .init(
-              progress: audit.progress, recommendations: findings.recommendations,
+              progress: audit.progress,
+              recommendations: findings.recommendations(in: localization.language),
               cleanupResult: audit.cleanupResult, isCleaning: cleanup.isCleaning,
               cleaningCompleted: cleanup.completed, cleaningTotal: cleanup.total,
               isMutating: models.isMutating, historyError: history.historyError),
@@ -57,6 +61,7 @@ struct BlitzOverviewView: View {
       if let action = pending {
         BlitzConfirmation(
           title: action.title, message: action.message, confirmTitle: action.confirmTitle,
+          confirmSymbol: action.confirmSymbol,
           onConfirm: {
             pending = nil
             action.perform()

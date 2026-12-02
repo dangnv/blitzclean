@@ -287,7 +287,8 @@ struct SidebarInsightTests {
         leads: .init(
           cpu: .init(name: "Google Chrome", value: 409),
           memory: .init(name: "ChatGPT", value: 12e9)),
-        pressure: .checking, recoveryCount: 2, projectProcesses: [], leftoverCount: 0))
+        pressure: .checking, recoveryCount: 2, projectProcesses: [], leftoverCount: 0),
+      language: .en)
     #expect(insights[.cpu]?.text == "100% · Chrome")
     #expect(insights[.cpu]?.needsAttention == true)
     #expect(insights[.memory]?.text.hasSuffix("· ChatGPT") == true)

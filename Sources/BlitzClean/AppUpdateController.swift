@@ -77,34 +77,48 @@ final class AppUpdateController: NSObject, ObservableObject {
 
   var isAvailable: Bool { driver != nil }
 
-  var actionTitle: String {
+  var actionTitle: String { localizedActionTitle(in: .en) }
+
+  func localizedActionTitle(in language: AppLanguage) -> String {
     if case .readyToInstall(let version) = status, installHandler != nil {
-      return "Restart to update to \(version)"
+      return L10n.format("Restart to update to %@", version, language: language)
     }
     switch status {
-    case .checking: return "Checking…"
-    case .available(let version), .readyToInstall(let version): return "Update to \(version)"
-    case .downloading: return "Show download"
-    case .unavailable: return "View releases"
-    default: return "Check for updates"
+    case .checking: return L10n.tr("Checking…", language: language)
+    case .available(let version), .readyToInstall(let version):
+      return L10n.format("Update to %@", version, language: language)
+    case .downloading: return L10n.tr("Show download", language: language)
+    case .unavailable: return L10n.tr("View releases", language: language)
+    default: return L10n.tr("Check for updates", language: language)
     }
   }
 
-  var detail: String {
+  var detail: String { localizedDetail(in: .en) }
+
+  func localizedDetail(in language: AppLanguage) -> String {
     switch status {
     case .idle:
       return automaticChecks
-        ? "Checks when BlitzClean opens and once a day." : "Automatic checks are off."
-    case .checking: return "Looking for a newer version…"
-    case .upToDate: return "BlitzClean \(AppBrand.version) is the latest version."
-    case .available(let version): return "BlitzClean \(version) is available."
-    case .downloading(let version): return "Downloading BlitzClean \(version)…"
+        ? L10n.tr("Checks when BlitzClean opens and once a day.", language: language)
+        : L10n.tr("Automatic checks are off.", language: language)
+    case .checking: return L10n.tr("Looking for a newer version…", language: language)
+    case .upToDate:
+      return L10n.format(
+        "BlitzClean %@ is the latest version.", AppBrand.version, language: language)
+    case .available(let version):
+      return L10n.format("BlitzClean %@ is available.", version, language: language)
+    case .downloading(let version):
+      return L10n.format("Downloading BlitzClean %@…", version, language: language)
     case .readyToInstall(let version):
       return installHandler == nil
-        ? "BlitzClean \(version) is ready to install."
-        : "BlitzClean \(version) is downloaded. Restarting takes a few seconds."
+        ? L10n.format("BlitzClean %@ is ready to install.", version, language: language)
+        : L10n.format(
+          "BlitzClean %@ is downloaded. Restarting takes a few seconds.", version,
+          language: language)
     case .failed(let message): return message
-    case .unavailable: return "This build has no update feed. Download releases from GitHub."
+    case .unavailable:
+      return L10n.tr(
+        "This build has no update feed. Download releases from GitHub.", language: language)
     }
   }
 

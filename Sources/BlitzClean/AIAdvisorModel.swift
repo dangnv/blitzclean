@@ -66,12 +66,16 @@ final class AIAdvisorModel: ObservableObject {
   }
 
   /// Validates that an execution request matches the active diagnosis generation and is not racing a new diagnosis.
-  func staleExecutionReason(for expectedGeneration: Int) -> String? {
+  func staleExecutionReason(for expectedGeneration: Int, language: AppLanguage? = nil) -> String? {
     if isDiagnosing {
-      return "A new diagnosis is running. Wait for it to finish before executing actions."
+      return L10n.tr(
+        "A new diagnosis is running. Wait for it to finish before executing actions.",
+        language: language)
     }
     if expectedGeneration != diagnosisGeneration {
-      return "This proposal is from an older diagnosis. Review the latest diagnosis first."
+      return L10n.tr(
+        "This proposal is from an older diagnosis. Review the latest diagnosis first.",
+        language: language)
     }
     return nil
   }
@@ -107,11 +111,11 @@ final class AIAdvisorModel: ObservableObject {
   ) {
     guard !isDiagnosing else { return }
     guard executingActionIDs.isEmpty else {
-      errorMessage = "Wait for running actions to finish before starting a new diagnosis."
+      errorMessage = L10n.tr("Wait for running actions to finish before starting a new diagnosis.")
       return
     }
     let trimmed = (prompt ?? question).trimmingCharacters(in: .whitespacesAndNewlines)
-    let activePrompt = trimmed.isEmpty ? Self.quickPrompts[0] : trimmed
+    let activePrompt = trimmed.isEmpty ? L10n.tr(Self.quickPrompts[0]) : trimmed
     question = activePrompt
     config.save()
 
@@ -126,6 +130,7 @@ final class AIAdvisorModel: ObservableObject {
     let leftovers = processes.leftovers
     let resources = processes.resources
     let currentConfig = config
+    let activeLanguage = AppLocalization.shared.language
 
     Task {
       let (findings, booted) = await Task.detached(priority: .userInitiated) {
@@ -133,7 +138,8 @@ final class AIAdvisorModel: ObservableObject {
           .init(
             resources: resources,
             home: FileManager.default.homeDirectoryForCurrentUser.path,
-            reports: "/Library/Logs/DiagnosticReports"))
+            reports: "/Library/Logs/DiagnosticReports"),
+          language: .en)
         let sims = (try? SimulatorDeviceService().list())?.filter { $0.state == "Booted" } ?? []
         return (bg, sims)
       }.value
@@ -153,7 +159,8 @@ final class AIAdvisorModel: ObservableObject {
 
       do {
         let reply = try await AIAdvisorClient.diagnose(
-          config: currentConfig, snapshot: snapshotText, question: activePrompt)
+          config: currentConfig, snapshot: snapshotText, question: activePrompt,
+          language: activeLanguage)
         let parsed = AIAdvisorActionParser.parse(reply)
         self.applyDiagnosis(
           .init(
@@ -186,6 +193,7 @@ final class AIAdvisorModel: ObservableObject {
     executingActionIDs.insert(action.id)
 
     Task {
+      let activeLanguage = AppLocalization.shared.language
       let before = ResourceReading.now()
       let outcome: ActionOutcome
       switch action.kind {
@@ -195,7 +203,9 @@ final class AIAdvisorModel: ObservableObject {
             && $0.app.isTerminationEligible
         })?.app {
           if memory.isActing(on: app) {
-            outcome = .init(succeeded: false, message: "\(app.name) is already closing.")
+            outcome = .init(
+              succeeded: false,
+              message: L10n.format("%@ is already closing.", app.name, language: activeLanguage))
           } else {
             let running = NSRunningApplication(processIdentifier: app.processID)
             await memory.quit(app)
@@ -204,19 +214,24 @@ final class AIAdvisorModel: ObservableObject {
               let after = await ResourceReading.settled()
               outcome = .init(
                 succeeded: true,
-                message: "Quit \(app.name). "
-                  + MeasuredResult.memory(.init(before: before, after: after)))
+                message: L10n.format("Quit %@.", app.name, language: activeLanguage) + " "
+                  + MeasuredResult.memory(
+                    .init(before: before, after: after), language: activeLanguage))
             } else {
               let reason =
                 memory.quitMessages[app.id]
-                ?? "\(app.name) stayed open (check for unsaved changes)."
+                ?? L10n.format(
+                  "%@ stayed open (check for unsaved changes).", app.name,
+                  language: activeLanguage)
               outcome = .init(succeeded: false, message: reason)
             }
           }
         } else {
           outcome = .init(
             succeeded: false,
-            message: "\(action.target) is not eligible to quit or is no longer running.")
+            message: L10n.format(
+              "%@ is not eligible to quit or is no longer running.", action.target,
+              language: activeLanguage))
         }
 
       case .smartRestart:
@@ -224,12 +239,14 @@ final class AIAdvisorModel: ObservableObject {
           $0.app.name.caseInsensitiveCompare(action.target) == .orderedSame
             && $0.app.isTerminationEligible
         })?.app {
-          let res = await SmartRestart.restart(app: app)
+          let res = await SmartRestart.restart(app: app, language: activeLanguage)
           outcome = .init(succeeded: res.succeeded, message: res.message)
         } else {
           outcome = .init(
             succeeded: false,
-            message: "\(action.target) is not eligible to restart or is no longer running.")
+            message: L10n.format(
+              "%@ is not eligible to restart or is no longer running.", action.target,
+              language: activeLanguage))
         }
 
       case .stopLeftover:
@@ -245,20 +262,25 @@ final class AIAdvisorModel: ObservableObject {
           if stillAlive {
             let reason =
               processes.leftoverMessage
-              ?? "\(diagnosed.title) (PID \(pid)) is still running."
+              ?? L10n.format(
+                "%@ (PID %d) is still running.", diagnosed.title, pid, language: activeLanguage)
             outcome = .init(succeeded: false, message: reason)
           } else {
             let after = await ResourceReading.settled()
-            let measured = MeasuredResult.memory(.init(before: before, after: after))
+            let measured = MeasuredResult.memory(
+              .init(before: before, after: after), language: activeLanguage)
             outcome = .init(
               succeeded: true,
-              message: "Stopped \(diagnosed.title) (PID \(pid)). \(measured)")
+              message: L10n.format(
+                "Stopped %@ (PID %d).", diagnosed.title, pid, language: activeLanguage)
+                + " \(measured)")
           }
         } else {
           outcome = .init(
             succeeded: false,
-            message:
-              "Leftover process \(action.target) changed identity or is no longer in the live leftover list."
+            message: L10n.format(
+              "Leftover process %@ changed identity or is no longer in the live leftover list.",
+              action.target, language: activeLanguage)
           )
         }
 
@@ -274,37 +296,45 @@ final class AIAdvisorModel: ObservableObject {
           if stillRunning {
             let reason =
               processes.threadMessage
-              ?? "AI session \(thread.displayName) did not finish stopping."
+              ?? L10n.format(
+                "AI session %@ did not finish stopping.", thread.displayName,
+                language: activeLanguage)
             outcome = .init(succeeded: false, message: reason)
           } else {
             let after = await ResourceReading.settled()
             outcome = .init(
               succeeded: true,
-              message: "Stopped AI session \(thread.displayName). "
-                + MeasuredResult.memory(.init(before: before, after: after)))
+              message: L10n.format(
+                "Stopped AI session %@.", thread.displayName, language: activeLanguage) + " "
+                + MeasuredResult.memory(
+                  .init(before: before, after: after), language: activeLanguage))
           }
         } else {
           outcome = .init(
             succeeded: false,
-            message: "AI session \(action.target) is no longer running.")
+            message: L10n.format(
+              "AI session %@ is no longer running.", action.target, language: activeLanguage))
         }
 
       case .stopVM:
         let vmName = action.target
-        let msg = await Task.detached(priority: .userInitiated) {
-          BackgroundLoadActions.stopMultipassVM(vmName)
+        let result = await Task.detached(priority: .userInitiated) {
+          BackgroundLoadActions.stopMultipassVMResult(vmName, language: activeLanguage)
         }.value
         let after = await ResourceReading.settled()
-        let ok = msg.hasPrefix("Stopped ")
         outcome = .init(
-          succeeded: ok,
-          message: ok
-            ? "\(msg) \(MeasuredResult.memory(.init(before: before, after: after)))" : msg)
+          succeeded: result.succeeded,
+          message: result.succeeded
+            ? "\(result.message) \(MeasuredResult.memory(.init(before: before, after: after), language: activeLanguage))"
+            : result.message)
 
       case .shutdownSimulators:
         let devicesToShutDown = bootedSimulators
         guard !devicesToShutDown.isEmpty else {
-          outcome = .init(succeeded: false, message: "No booted iOS Simulators were recorded.")
+          outcome = .init(
+            succeeded: false,
+            message: L10n.tr(
+              "No booted iOS Simulators were recorded.", language: activeLanguage))
           break
         }
         let simResult = await Task.detached(priority: .userInitiated) {
@@ -325,8 +355,11 @@ final class AIAdvisorModel: ObservableObject {
         if simResult.1.isEmpty {
           outcome = .init(
             succeeded: true,
-            message: "Shut down \(simResult.0.joined(separator: ", ")). "
-              + MeasuredResult.memory(.init(before: before, after: after)))
+            message: L10n.format(
+              "Shut down %@.", simResult.0.joined(separator: ", "), language: activeLanguage)
+              + " "
+              + MeasuredResult.memory(
+                .init(before: before, after: after), language: activeLanguage))
         } else {
           outcome = .init(
             succeeded: false,
@@ -336,8 +369,9 @@ final class AIAdvisorModel: ObservableObject {
       case .excludeSpotlightCaches:
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         let dirs = BackgroundLoadRules.unexcludedSpotlightCaches(home: home)
-        let msg = BackgroundLoadActions.excludeSpotlightCaches(dirs, home: home)
-        outcome = .init(succeeded: msg.hasPrefix("Excluded"), message: msg)
+        let result = BackgroundLoadActions.excludeSpotlightCachesResult(
+          dirs, home: home, language: activeLanguage)
+        outcome = .init(succeeded: result.succeeded, message: result.message)
 
       case .turnOffLaunchAgent:
         if let finding = backgroundFindings.first(where: {
@@ -346,12 +380,16 @@ final class AIAdvisorModel: ObservableObject {
           }
           return false
         }), case .turnOff(let service) = finding.action {
-          let msg = BackgroundLoadActions.turnOff(service)
-          outcome = .init(succeeded: msg.hasPrefix("Turned off"), message: msg)
+          let result = await Task.detached(priority: .userInitiated) {
+            BackgroundLoadActions.turnOffResult(service, language: activeLanguage)
+          }.value
+          outcome = .init(succeeded: result.succeeded, message: result.message)
         } else {
           outcome = .init(
             succeeded: false,
-            message: "LaunchAgent \(action.target) was not found in the current background scan.")
+            message: L10n.format(
+              "LaunchAgent %@ was not found in the current background scan.", action.target,
+              language: activeLanguage))
         }
       }
 

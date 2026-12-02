@@ -79,9 +79,11 @@ struct ConfirmationContent: Equatable {
 /// The review shown before a permanent or bulk action: a floating card above the page with what goes, what
 /// stays, Cancel and a red confirm button. Escape cancels.
 struct BlitzConfirmation: View {
+  @ObservedObject private var localization = AppLocalization.shared
   let title: String
   let message: String
   let confirmTitle: String
+  var confirmSymbol: String? = nil
   let onConfirm: () -> Void
   let onCancel: () -> Void
 
@@ -90,7 +92,8 @@ struct BlitzConfirmation: View {
     VStack(alignment: .leading, spacing: 14) {
       HStack(alignment: .center, spacing: 12) {
         BlitzIconTile(
-          symbol: BlitzActionLabel.symbol(confirmTitle) ?? "exclamationmark", tone: .critical,
+          symbol: confirmSymbol ?? BlitzActionLabel.symbol(confirmTitle) ?? "exclamationmark",
+          tone: .critical,
           size: 32)
         Text(title).font(.system(size: 15, weight: .semibold))
         Spacer(minLength: 0)
@@ -102,10 +105,13 @@ struct BlitzConfirmation: View {
       }
       HStack(spacing: 8) {
         Spacer()
-        Button("Cancel", action: onCancel).keyboardShortcut(.cancelAction)
+        Button(L10n.tr("Cancel", language: localization.language), action: onCancel)
+          .keyboardShortcut(.cancelAction)
           .blitzButton(.secondary).controlSize(.large)
-        Button(role: .destructive, action: onConfirm) { BlitzActionLabel(title: confirmTitle) }
-          .blitzButton(.destructive).controlSize(.large)
+        Button(role: .destructive, action: onConfirm) {
+          BlitzActionLabel(title: confirmTitle, symbol: confirmSymbol)
+        }
+        .blitzButton(.destructive).controlSize(.large)
       }
     }
     .padding(20)

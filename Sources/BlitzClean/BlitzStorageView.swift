@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct BlitzStorageView: View {
+  @ObservedObject private var localization = AppLocalization.shared
   @ObservedObject var monitor: SystemMonitor
   @ObservedObject var cleanup: QuickCleanModel
   @ObservedObject var storage: StorageBreakdownModel
@@ -17,17 +18,17 @@ struct BlitzStorageView: View {
     VStack(spacing: 0) {
       HStack(spacing: 16) {
         BlitzSegmentedPicker(
-          title: "Storage", options: CleanStoragePage.allCases,
-          selection: $navigation.storagePage, label: { $0.rawValue }
+          title: L10n.tr("Storage"), options: CleanStoragePage.allCases,
+          selection: $navigation.storagePage, label: { $0.localizedTitle }
         ).frame(maxWidth: 320)
         Spacer()
         if navigation.storagePage != .drive {
           if navigation.storagePage == .browse && selectedDrive == nil {
             Text(
               !inventory.loaded
-                ? "Reading drives…"
+                ? L10n.tr("Reading drives…")
                 : showsLargestFiles && storage.overview.reviewRoots.count > 1
-                  ? "Multiple drives" : "Drive unavailable"
+                  ? L10n.tr("Multiple drives") : L10n.tr("Drive unavailable")
             ).font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
           } else {
             StorageCapacityMeter(snapshot: monitor.snapshot, drive: selectedDrive).frame(width: 200)
@@ -52,14 +53,15 @@ struct BlitzStorageView: View {
             ).id(mounted.volumeID ?? mounted.path)
           } else {
             VStack {
-              Text(inventory.loaded ? "Drive disconnected" : "Reading drives…")
-              Button("All drives") { self.inspected = nil }.blitzButton(.secondary)
+              Text(
+                inventory.loaded ? L10n.tr("Drive disconnected") : L10n.tr("Reading drives…"))
+              Button(L10n.tr("All drives")) { self.inspected = nil }.blitzButton(.secondary)
             }.padding()
           }
         } else {
           DriveBreakdownView(
             model: storage.drive, worktrees: worktrees.model, history: storage.overview,
-            startupName: drives.first(where: { $0.path == "/" })?.name ?? "Startup disk",
+            startupName: drives.first(where: { $0.path == "/" })?.name ?? L10n.tr("Startup disk"),
             onDrive: openDrive,
             onBrowse: { path in
               folders.open(path)
@@ -80,15 +82,16 @@ struct BlitzStorageView: View {
                     action: { folders.open(drive.path) })
                 }
                 BlitzChip(
-                  title: "Home", symbol: "house", isSelected: folders.path == folders.homePath,
+                  title: L10n.tr("Home"), symbol: "house",
+                  isSelected: folders.path == folders.homePath,
                   action: { folders.open(folders.homePath) })
               }.blitzChipGroup()
             }.fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
-            Button("Largest files", systemImage: "list.number") {
+            Button(L10n.tr("Largest files"), systemImage: "list.number") {
               reviewFiles(selectedDrive?.scanRoots ?? [folders.path])
             }.blitzButton(.secondary).fixedSize()
-              .help("Rank files by size on this drive.")
+              .help(L10n.tr("Rank files by size on this drive."))
           }.padding(.horizontal, BlitzUI.pagePadding).padding(.top, 16)
         }
         if showsLargestFiles {
@@ -177,6 +180,7 @@ struct BlitzStorageView: View {
 }
 
 private struct StorageCapacityMeter: View {
+  @ObservedObject private var localization = AppLocalization.shared
   let snapshot: SystemSnapshot
   let drive: StorageDrive?
 
@@ -184,7 +188,7 @@ private struct StorageCapacityMeter: View {
     VStack(alignment: .trailing, spacing: 6) {
       HStack(alignment: .firstTextBaseline, spacing: 4) {
         Text(ByteText.compact(drive?.available ?? snapshot.diskAvailable)).font(BlitzType.label)
-        Text("free of \(ByteText.compact(drive?.total ?? snapshot.diskTotal))").font(
+        Text(L10n.format("free of %@", ByteText.compact(drive?.total ?? snapshot.diskTotal))).font(
           BlitzType.caption
         )
         .foregroundStyle(BlitzUI.secondaryText)
@@ -207,6 +211,7 @@ struct WorktreeSources {
 }
 
 struct StorageCleanupView: View {
+  @ObservedObject private var localization = AppLocalization.shared
   @ObservedObject var storage: StorageBreakdownModel
   @ObservedObject var caches: QuickCleanModel
   @ObservedObject var docker: DockerStorageModel
@@ -268,10 +273,13 @@ struct StorageCleanupView: View {
     .safeAreaInset(edge: .bottom, spacing: 0) {
       if let artifact = worktreePending {
         BlitzConfirmation(
-          title: "Remove this worktree?",
-          message: artifact.path
-            + "\n\nGit checks again that it is merged, then removes the folder. The local branch stays.",
+          title: L10n.tr("Remove this worktree?"),
+          message: artifact.path + "\n\n"
+            + L10n.tr(
+              "Git checks again that it is merged, then removes the folder. The local branch stays."
+            ),
           confirmTitle: "Remove worktree",
+          confirmSymbol: "trash",
           onConfirm: {
             worktrees.model.remove(
               .init(artifact: artifact, history: storage.overview, force: false))
@@ -280,10 +288,12 @@ struct StorageCleanupView: View {
       } else if repeatPending.isEmpty {
         DeveloperCleanupActions(model: storage)
       } else {
-        let review = repeatPending.confirmation(storage.repeats)
+        let review = repeatPending.confirmation(storage.repeats, language: localization.language)
         BlitzConfirmation(
           title: review.title, message: review.message,
-          confirmTitle: repeatPending.count == 1 ? "Remove again" : "Remove \(repeatPending.count)",
+          confirmTitle: repeatPending.count == 1
+            ? L10n.tr("Remove again") : L10n.format("Remove %d", repeatPending.count),
+          confirmSymbol: "trash",
           onConfirm: {
             storage.repeats.remove(repeatPending)
             repeatPending = []
@@ -295,6 +305,7 @@ struct StorageCleanupView: View {
 
 /// The Cleanup page's single refresh: every section rescans together.
 private struct CleanupScanBar: View {
+  @ObservedObject private var localization = AppLocalization.shared
   @ObservedObject var storage: StorageBreakdownModel
   @ObservedObject var caches: QuickCleanModel
   @ObservedObject var docker: DockerStorageModel
@@ -306,10 +317,12 @@ private struct CleanupScanBar: View {
 
   private var activeScans: [String] {
     [
-      (caches.isScanning, "caches"), (oldFiles.isScanning, "old files"),
-      (largeFiles.isScanning, "large files"), (storage.isScanning, "project folders"),
-      (simulators.isRefreshing, "simulators"), (repeats.isChecking, "regrown folders"),
-      (docker.isRefreshing, "Docker"), (worktrees.isScanning, "worktrees"),
+      (caches.isScanning, L10n.tr("caches")), (oldFiles.isScanning, L10n.tr("old files")),
+      (largeFiles.isScanning, L10n.tr("large files")),
+      (storage.isScanning, L10n.tr("project folders")),
+      (simulators.isRefreshing, L10n.tr("simulators")),
+      (repeats.isChecking, L10n.tr("regrown folders")),
+      (docker.isRefreshing, "Docker"), (worktrees.isScanning, L10n.tr("worktrees")),
     ].compactMap { $0.0 ? $0.1 : nil }
   }
 
@@ -324,18 +337,22 @@ private struct CleanupScanBar: View {
     HStack(spacing: 8) {
       if !active.isEmpty {
         ProgressView().controlSize(.small)
-        Text("Checking " + active.formatted(.list(type: .and)) + "…")
+        Text(L10n.format("Checking %@…", active.joined(separator: ", ")))
       } else if storage.incompleteMeasurements > 0 {
-        Text("Some project folders still need measuring")
+        Text(L10n.tr("Some project folders still need measuring"))
       } else if let date = storage.scannedAt {
-        Text("Project folders checked \(date.formatted(.relative(presentation: .named)))")
+        Text(
+          L10n.format(
+            "Project folders checked %@",
+            L10n.relativeDate(date, language: localization.language),
+            language: localization.language))
       }
       Spacer()
       if worktrees.isScanning {
-        Button("Stop worktree scan") { worktrees.cancel() }.blitzButton(.quiet)
+        Button(L10n.tr("Stop worktree scan")) { worktrees.cancel() }.blitzButton(.quiet)
           .controlSize(.small)
       }
-      Button("Rescan all") { scanAll() }.blitzButton(.secondary).controlSize(.small)
+      Button(L10n.tr("Rescan all")) { scanAll() }.blitzButton(.secondary).controlSize(.small)
         .disabled(!active.isEmpty || isBusy)
     }.font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
   }
@@ -353,6 +370,7 @@ private struct CleanupScanBar: View {
 }
 
 struct BlitzStorageSection<Content: View>: View {
+  @ObservedObject private var localization = AppLocalization.shared
   let title: String
   let symbol: String
   let detail: String
@@ -367,8 +385,8 @@ struct BlitzStorageSection<Content: View>: View {
       HStack(spacing: 12) {
         Image(systemName: symbol).frame(width: 24).foregroundStyle(BlitzUI.secondaryText)
         VStack(alignment: .leading, spacing: 4) {
-          Text(title).font(BlitzType.headline)
-          Text(detail).font(BlitzType.body).foregroundStyle(BlitzUI.secondaryText)
+          Text(L10n.tr(title)).font(BlitzType.headline)
+          Text(L10n.tr(detail)).font(BlitzType.body).foregroundStyle(BlitzUI.secondaryText)
             .lineLimit(1).truncationMode(.middle)
         }
         Spacer()

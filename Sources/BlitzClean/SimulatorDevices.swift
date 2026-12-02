@@ -33,7 +33,7 @@ struct SimulatorDeviceService: Sendable {
     self.run = run
   }
 
-  func list() throws -> [SimulatorDeviceInfo] {
+  func list(language: AppLanguage = .en) throws -> [SimulatorDeviceInfo] {
     let result = run(
       .init(
         executable: "/usr/bin/xcrun", arguments: ["simctl", "list", "devices", "--json"],
@@ -42,32 +42,45 @@ struct SimulatorDeviceService: Sendable {
     case .success(let devices): return devices
     case .failure(let error):
       throw Failure.message(
-        "Couldn't read simulator devices: \(error.reason). Check that Xcode is installed, then refresh."
+        L10n.format(
+          "Couldn't read simulator devices: %@. Check that Xcode is installed, then refresh.",
+          error.reason, language: language)
       )
     }
   }
 
-  func execute(_ request: Request) throws -> Outcome {
+  func execute(_ request: Request, language: AppLanguage = .en) throws -> Outcome {
     guard let uuid = UUID(uuidString: request.device.id) else {
-      throw Failure.message("This device has no valid identifier. Refresh before trying again.")
+      throw Failure.message(
+        L10n.tr(
+          "This device has no valid identifier. Refresh before trying again.", language: language))
     }
     let id = uuid.uuidString
-    let devices = try list()
+    let devices = try list(language: language)
     guard let current = devices.first(where: { $0.id.caseInsensitiveCompare(id) == .orderedSame }),
       current.name == request.device.name, current.runtime == request.device.runtime
     else {
       throw Failure.message(
-        "The selected device changed or was removed. Refresh before trying again.")
+        L10n.tr(
+          "The selected device changed or was removed. Refresh before trying again.",
+          language: language))
     }
     if request.action == .delete, current.state != "Shutdown" {
-      throw Failure.message("Shut down \(current.name) before deleting its apps and data.")
+      throw Failure.message(
+        L10n.format(
+          "Shut down %@ before deleting its apps and data.", current.name, language: language))
     }
     if request.action == .shutdown, current.state == "Shutdown" {
-      return Outcome(devices: devices, message: "\(current.name) is already shut down.", win: nil)
+      return Outcome(
+        devices: devices,
+        message: L10n.format("%@ is already shut down.", current.name, language: language),
+        win: nil)
     }
     guard current.state == "Booted" || current.state == "Shutdown" else {
       throw Failure.message(
-        "\(current.name) is changing state. Wait and refresh before trying again.")
+        L10n.format(
+          "%@ is changing state. Wait and refresh before trying again.", current.name,
+          language: language))
     }
     let before = CleanupVolume.read(NSHomeDirectory())
     let command = request.action == .delete ? "delete" : "shutdown"
@@ -75,7 +88,7 @@ struct SimulatorDeviceService: Sendable {
       .init(
         executable: "/usr/bin/xcrun", arguments: ["simctl", command, id],
         timeout: 30, maximumBytes: 64 * 1_024))
-    let updated = try list()
+    let updated = try list(language: language)
     let remaining = updated.first { $0.id.caseInsensitiveCompare(id) == .orderedSame }
     if request.action == .delete, remaining == nil {
       let path = FileManager.default.homeDirectoryForCurrentUser
@@ -86,17 +99,34 @@ struct SimulatorDeviceService: Sendable {
         paths: [path], before: before, after: CleanupVolume.read(NSHomeDirectory()),
         bytes: current.bytes)
       return Outcome(
-        devices: updated, message: "\(current.name) deleted. The iOS runtime stays installed.",
+        devices: updated,
+        message: L10n.format(
+          "%@ deleted. The iOS runtime stays installed.", current.name, language: language),
         win: win)
     }
     if request.action == .shutdown, remaining?.state == "Shutdown" {
-      return Outcome(devices: updated, message: "\(current.name) shut down.", win: nil)
+      return Outcome(
+        devices: updated,
+        message: L10n.format("%@ shut down.", current.name, language: language), win: nil)
+    }
+    if result.status == 0 {
+      throw Failure.message(
+        request.action == .delete
+          ? L10n.format(
+            "%@ has not finished deleting. Refresh to check its state.", current.name,
+            language: language)
+          : L10n.format(
+            "%@ has not finished shutting down. Refresh to check its state.", current.name,
+            language: language))
     }
     throw Failure.message(
-      result.status == 0
-        ? "\(current.name) has not finished \(command == "delete" ? "deleting" : "shutting down"). Refresh to check its state."
-        : "Could not \(command == "delete" ? "delete" : "shut down") \(current.name). Apple’s simulator service returned \(result.status). Refresh and try again."
-    )
+      request.action == .delete
+        ? L10n.format(
+          "Could not delete %@. Apple’s simulator service returned %d. Refresh and try again.",
+          current.name, result.status, language: language)
+        : L10n.format(
+          "Could not shut down %@. Apple’s simulator service returned %d. Refresh and try again.",
+          current.name, result.status, language: language))
   }
 
   static func isDevicePath(_ path: String) -> Bool {
@@ -149,7 +179,10 @@ final class SimulatorDevicesModel: ObservableObject {
     guard !isRefreshing, busyID == nil else { return }
     isRefreshing = true
     let service = service
-    let result = await Task.detached(priority: .utility) { Result { try service.list() } }.value
+    let activeLanguage = AppLocalization.shared.language
+    let result = await Task.detached(priority: .utility) {
+      Result { try service.list(language: activeLanguage) }
+    }.value
     switch result {
     case .success(let devices): self.devices = devices
     case .failure(let error): message = error.localizedDescription
@@ -169,9 +202,13 @@ final class SimulatorDevicesModel: ObservableObject {
     busyID = request.device.id
     message = nil
     let service = service
+    let activeLanguage = AppLocalization.shared.language
     Task {
       let result = await Task.detached(priority: .userInitiated) {
-        Result { try service.execute(.init(device: request.device, action: request.action)) }
+        Result {
+          try service.execute(
+            .init(device: request.device, action: request.action), language: activeLanguage)
+        }
       }.value
       switch result {
       case .success(let outcome):
@@ -186,6 +223,7 @@ final class SimulatorDevicesModel: ObservableObject {
 }
 
 struct SimulatorDevicesView: View {
+  @ObservedObject private var localization = AppLocalization.shared
   @ObservedObject var model: SimulatorDevicesModel
   let history: CleanupOverviewModel
   @State private var pending: SimulatorDeviceInfo?
@@ -195,8 +233,8 @@ struct SimulatorDevicesView: View {
 
   private var detail: String {
     model.devices.isEmpty
-      ? "Delete a device’s apps and data"
-      : "\(model.devices.count) devices · iOS runtimes stay installed"
+      ? L10n.tr("Delete a device’s apps and data")
+      : L10n.format("%d devices · iOS runtimes stay installed", model.devices.count)
   }
 
   var body: some View {
@@ -215,17 +253,20 @@ struct SimulatorDevicesView: View {
         }
         if model.devices.isEmpty {
           BlitzEmptyRow(
-            text: model.loaded ? "No simulated devices" : "Reading simulated devices…",
+            text: model.loaded
+              ? L10n.tr("No simulated devices") : L10n.tr("Reading simulated devices…"),
             isLoading: !model.loaded)
         }
         ForEach(devices) { device in
           row(device)
           if let pending, pending.id == device.id {
             BlitzConfirmation(
-              title: "Delete \(pending.name)?",
-              message:
-                "\(pending.runtime) · \(ByteText.full(pending.bytes)). Permanently deletes this device’s apps and data. The iOS runtime stays installed.",
+              title: L10n.format("Delete %@?", pending.name),
+              message: L10n.format(
+                "%@ · %@. Permanently deletes this device’s apps and data. The iOS runtime stays installed.",
+                pending.runtime, ByteText.full(pending.bytes)),
               confirmTitle: "Delete device",
+              confirmSymbol: "trash",
               onConfirm: {
                 self.pending = nil
                 model.perform(.init(device: pending, action: .delete, history: history))
@@ -248,7 +289,7 @@ struct SimulatorDevicesView: View {
       Image(systemName: "iphone.gen3").foregroundStyle(BlitzUI.secondaryText).frame(width: 20)
       VStack(alignment: .leading, spacing: 3) {
         Text(device.name).font(BlitzType.rowTitle).lineLimit(1)
-        Text("\(device.runtime) · \(device.state)").font(BlitzType.caption)
+        Text("\(device.runtime) · \(L10n.tr(device.state))").font(BlitzType.caption)
           .foregroundStyle(BlitzUI.secondaryText)
       }.frame(maxWidth: .infinity, alignment: .leading).help(device.id)
       BlitzTrailingValue(value: ByteText.full(device.bytes), detail: nil)
@@ -256,16 +297,16 @@ struct SimulatorDevicesView: View {
         if model.busyID == device.id {
           ProgressView().controlSize(.small)
         } else if device.state == "Booted" {
-          Button("Shut down") {
+          Button(L10n.tr("Shut down")) {
             model.perform(.init(device: device, action: .shutdown, history: history))
-          }.blitzButton(.secondary).controlSize(.small).disabled(disabled)
+          }.blitzButton(.secondary).controlSize(.small).fixedSize().disabled(disabled)
         } else if device.state == "Shutdown" {
-          Button("Delete device…", role: .destructive) { pending = device }
-            .blitzButton(.secondary).controlSize(.small).disabled(disabled)
-            .accessibilityLabel("Delete device \(device.name) \(device.runtime)")
-            .help("Permanently delete this simulated device.")
+          Button(L10n.tr("Delete device…"), role: .destructive) { pending = device }
+            .blitzButton(.secondary).controlSize(.small).fixedSize().disabled(disabled)
+            .accessibilityLabel(L10n.format("Delete device %@ %@", device.name, device.runtime))
+            .help(L10n.tr("Permanently delete this simulated device."))
         }
-      }.frame(width: 124, alignment: .trailing)
+      }.frame(minWidth: 124, alignment: .trailing)
     }.blitzRow()
   }
 }

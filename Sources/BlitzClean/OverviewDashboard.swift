@@ -3,6 +3,7 @@ import SwiftUI
 /// Overview: each problem the Mac has right now, in plain words, with the one button that fixes it.
 /// When nothing is wrong it says so and shows nothing else.
 struct OverviewDashboard: View {
+  @ObservedObject private var localization = AppLocalization.shared
   @ObservedObject var monitor: SystemMonitor
   @ObservedObject var memory: MemoryRescueModel
   @ObservedObject var processes: DevProcessModel
@@ -18,7 +19,7 @@ struct OverviewDashboard: View {
   private var commands: ConsumerCommands { .init(processes: processes, memory: memory) }
 
   var body: some View {
-    let problems = OverviewProblems.make(input)
+    let problems = OverviewProblems.make(input, language: localization.language)
     let message = drive.message?.text ?? processes.consumerMessage ?? processes.threadMessage
     VStack(alignment: .leading, spacing: 14) {
       if let message { BlitzStatusLine(text: message, tone: .working) }
@@ -31,7 +32,7 @@ struct OverviewDashboard: View {
       }
       if drive.isScanning {
         VStack(alignment: .leading, spacing: 6) {
-          Text("Measuring your drive to find more space…").font(BlitzType.caption)
+          Text(L10n.tr("Measuring your drive to find more space…")).font(BlitzType.caption)
             .foregroundStyle(BlitzUI.tertiaryText)
           BlitzProgressBar(fraction: nil, height: 3).frame(maxWidth: 260)
         }
@@ -62,7 +63,7 @@ struct OverviewDashboard: View {
           Button {
             perform(problem.fix)
           } label: {
-            BlitzActionLabel(title: problem.fixTitle)
+            BlitzActionLabel(title: problem.fixTitle, symbol: problem.fixSymbol)
           }
           .blitzButton(isFirst ? .accent : .secondary).controlSize(.large)
           .disabled(drive.busyID != nil)
@@ -91,17 +92,21 @@ struct OverviewDashboard: View {
     VStack(alignment: .leading, spacing: 8) {
       HStack(spacing: 8) {
         ProgressView().controlSize(.small)
-        Text("Deleting \(removal.current)").font(BlitzType.rowTitle).lineLimit(1)
+        Text(L10n.format("Deleting %@", removal.current)).font(BlitzType.rowTitle).lineLimit(1)
         Spacer()
-        Text("\(removal.done + 1) of \(removal.total)").font(BlitzType.numeric)
+        Text(L10n.format("%d of %d", removal.done + 1, removal.total)).font(BlitzType.numeric)
           .foregroundStyle(BlitzUI.secondaryText)
       }
       ProgressView(value: Double(removal.done) + 0.5, total: Double(removal.total))
         .progressViewStyle(.linear).tint(BlitzUI.mint)
       Text(
         removal.freed > 0
-          ? "Freed \(ByteText.compact(removal.freed)) so far · \(ByteText.compact(monitor.snapshot.diskAvailable)) free now"
-          : "\(ByteText.compact(monitor.snapshot.diskAvailable)) free now · iOS versions take up to a minute each"
+          ? L10n.format(
+            "Freed %@ so far · %@ free now", ByteText.compact(removal.freed),
+            ByteText.compact(monitor.snapshot.diskAvailable))
+          : L10n.format(
+            "%@ free now · iOS versions take up to a minute each",
+            ByteText.compact(monitor.snapshot.diskAvailable))
       ).font(BlitzType.caption).monospacedDigit().foregroundStyle(BlitzUI.secondaryText)
     }.padding(.leading, 50)
   }
@@ -118,9 +123,11 @@ struct OverviewDashboard: View {
     HStack(spacing: 14) {
       BlitzIconTile(symbol: "checkmark", tone: .good, size: 36)
       VStack(alignment: .leading, spacing: 4) {
-        Text("Your Mac is fine").font(.system(size: 17, weight: .semibold))
+        Text(L10n.tr("Your Mac is fine")).font(.system(size: 17, weight: .semibold))
         Text(
-          "Nothing to do. BlitzClean keeps watching and warns you before disk or memory runs out."
+          L10n.tr(
+            "Nothing to do. BlitzClean keeps watching and warns you before disk or memory runs out."
+          )
         ).font(BlitzType.callout).foregroundStyle(BlitzUI.secondaryText)
       }
       Spacer()
@@ -165,11 +172,15 @@ struct OverviewDashboard: View {
     case .closeIdle(let idle):
       let commands = commands
       pending = .init(
-        title: "Close \(idle.count) idle items?",
+        title: L10n.format("Close %d idle items?", idle.count),
         message: idle.map { "\($0.name) · \(ByteText.compact($0.memoryBytes))" }.joined(
           separator: "\n")
-          + "\n\nNone of these used the CPU in the last 30 minutes. Apps can still show save dialogs.",
-        confirmTitle: "Close \(idle.count)", perform: { commands.stopAll(idle) })
+          + "\n\n"
+          + L10n.tr(
+            "None of these used the CPU in the last 30 minutes. Apps can still show save dialogs."),
+        confirmTitle: L10n.format("Close %d", idle.count),
+        confirmSymbol: "xmark",
+        perform: { commands.stopAll(idle) })
     case .stop(let consumer): commands.stop(consumer)
     case .pause(let consumer): processes.signal(.init(consumer: consumer, signal: .pause))
     case .quitAgents(let agents):
@@ -185,10 +196,11 @@ struct OverviewDashboard: View {
   // MARK: Helpers
 
   private func confirm(_ units: [DriveUnit]) {
-    let review = DriveConfirmation(units)
+    let review = DriveConfirmation(units, language: localization.language)
     let drive = drive
     pending = .init(
       title: review.title, message: review.message, confirmTitle: review.confirmTitle,
+      confirmSymbol: review.confirmSymbol,
       perform: { drive.remove(units) })
   }
 

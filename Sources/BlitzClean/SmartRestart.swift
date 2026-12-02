@@ -169,15 +169,82 @@ enum SmartRestart {
       bundlePath: bundlePath, defaultProfileDir: defaultProfileDir, candidates: candidates)
   }
 
-  static func restart(app: MemoryApp) async -> Outcome {
-    let before = ResourceReading.now()
-    if app.bundleIdentifier == chromeBundleID || app.name == "Google Chrome" {
-      return await restartUserChrome(app: app, before: before)
-    }
-    return await restartStandardApp(app: app, before: before)
+  enum Event: Equatable, Sendable {
+    case chromeNotFound
+    case chromeAmbiguous(Int)
+    case chromeIdentityChanged
+    case chromeQuitTimedOut
+    case chromeLockCleanupFailed([String])
+    case chromeRelaunchFailed
+    case chromeRestarted(before: ResourceReading, after: ResourceReading)
+    case appIdentityChanged(String)
+    case appQuitRequestFailed(String)
+    case appQuitTimedOut(String)
+    case appRelaunchFailed(String)
+    case appRestarted(name: String, before: ResourceReading, after: ResourceReading)
   }
 
-  private static func restartUserChrome(app: MemoryApp, before: ResourceReading) async -> Outcome {
+  static func formatMessage(_ event: Event, language: AppLanguage = .en) -> String {
+    switch event {
+    case .chromeNotFound:
+      L10n.tr(
+        "No default-profile Google Chrome process was found (automation/custom profiles untouched).",
+        language: language)
+    case .chromeAmbiguous(let count):
+      L10n.format(
+        "Multiple Google Chrome instances (%d) are running; restart Chrome manually.", count,
+        language: language)
+    case .chromeIdentityChanged:
+      L10n.tr(
+        "Google Chrome process identity changed before restart. Try again.", language: language)
+    case .chromeQuitTimedOut:
+      L10n.tr(
+        "Google Chrome did not finish quitting within 10s (check for open save dialogs).",
+        language: language)
+    case .chromeLockCleanupFailed(let failed):
+      L10n.format(
+        "Closed Google Chrome, but could not remove stale lock(s): %@.",
+        failed.joined(separator: ", "), language: language)
+    case .chromeRelaunchFailed:
+      L10n.tr(
+        "Closed Google Chrome, but could not relaunch it. Open it from Applications.",
+        language: language)
+    case .chromeRestarted(let before, let after):
+      L10n.tr(
+        "Restarted Google Chrome safely (automation instances untouched).", language: language)
+        + " " + MeasuredResult.memory(.init(before: before, after: after), language: language)
+    case .appIdentityChanged(let name):
+      L10n.format(
+        "%@ process identity changed before restart. Refresh and try again.", name,
+        language: language)
+    case .appQuitRequestFailed(let name):
+      L10n.format("Could not ask %@ to quit.", name, language: language)
+    case .appQuitTimedOut(let name):
+      L10n.format(
+        "%@ did not finish quitting within 10s (it may have unsaved work).", name,
+        language: language)
+    case .appRelaunchFailed(let name):
+      L10n.format(
+        "Closed %@, but could not relaunch it. Open it from Applications.", name, language: language
+      )
+    case .appRestarted(let name, let before, let after):
+      L10n.format("Restarted %@.", name, language: language) + " "
+        + MeasuredResult.memory(.init(before: before, after: after), language: language)
+    }
+  }
+
+  static func restart(app: MemoryApp, language: AppLanguage = L10n.currentLanguage) async -> Outcome
+  {
+    let before = ResourceReading.now()
+    if app.bundleIdentifier == chromeBundleID || app.name == "Google Chrome" {
+      return await restartUserChrome(app: app, before: before, language: language)
+    }
+    return await restartStandardApp(app: app, before: before, language: language)
+  }
+
+  private static func restartUserChrome(
+    app: MemoryApp, before: ResourceReading, language: AppLanguage
+  ) async -> Outcome {
     let bundlePath = app.bundleURL.path
     let profileDir = defaultChromeProfileDir()
     let match = await MainActor.run {
@@ -188,16 +255,10 @@ enum SmartRestart {
     case .unique(let found):
       pid = found
     case .none:
-      return Outcome(
-        succeeded: false,
-        message:
-          "No default-profile Google Chrome process was found (automation/custom profiles untouched)."
-      )
+      return Outcome(succeeded: false, message: formatMessage(.chromeNotFound, language: language))
     case .ambiguous(let pids):
       return Outcome(
-        succeeded: false,
-        message:
-          "Multiple Google Chrome instances (\(pids.count)) are running; restart Chrome manually.")
+        succeeded: false, message: formatMessage(.chromeAmbiguous(pids.count), language: language))
     }
 
     let runningChrome = await MainActor.run { NSRunningApplication(processIdentifier: pid) }
@@ -210,8 +271,7 @@ enum SmartRestart {
       isPrimaryUserChrome(argv: liveArgv, bundlePath: bundlePath, defaultProfileDir: profileDir)
     else {
       return Outcome(
-        succeeded: false,
-        message: "Google Chrome process identity changed before restart. Try again.")
+        succeeded: false, message: formatMessage(.chromeIdentityChanged, language: language))
     }
 
     _ = kill(pid, SIGTERM)
@@ -223,18 +283,14 @@ enum SmartRestart {
     let didTerminate = await MainActor.run { runningChrome.isTerminated }
     if !didTerminate {
       return Outcome(
-        succeeded: false,
-        message:
-          "Google Chrome did not finish quitting within 10s (check for open save dialogs).")
+        succeeded: false, message: formatMessage(.chromeQuitTimedOut, language: language))
     }
 
     let lockCleanup = clearStaleChromeSingletonLocks(profileDir: profileDir)
     if !lockCleanup.failed.isEmpty {
       return Outcome(
         succeeded: false,
-        message:
-          "Closed Google Chrome, but could not remove stale lock(s): \(lockCleanup.failed.joined(separator: ", "))."
-      )
+        message: formatMessage(.chromeLockCleanupFailed(lockCleanup.failed), language: language))
     }
 
     let launched = await Task.detached(priority: .userInitiated) {
@@ -247,17 +303,17 @@ enum SmartRestart {
 
     guard launched else {
       return Outcome(
-        succeeded: false,
-        message: "Closed Google Chrome, but could not relaunch it. Open it from Applications.")
+        succeeded: false, message: formatMessage(.chromeRelaunchFailed, language: language))
     }
     let after = await ResourceReading.settled()
     return Outcome(
       succeeded: true,
-      message: "Restarted Google Chrome safely (automation instances untouched). "
-        + MeasuredResult.memory(.init(before: before, after: after)))
+      message: formatMessage(.chromeRestarted(before: before, after: after), language: language))
   }
 
-  private static func restartStandardApp(app: MemoryApp, before: ResourceReading) async -> Outcome {
+  private static func restartStandardApp(
+    app: MemoryApp, before: ResourceReading, language: AppLanguage
+  ) async -> Outcome {
     let pid = app.processID
     let runningApp = await MainActor.run { NSRunningApplication(processIdentifier: pid) }
     guard let runningApp,
@@ -267,12 +323,13 @@ enum SmartRestart {
     else {
       return Outcome(
         succeeded: false,
-        message: "\(app.name) process identity changed before restart. Refresh and try again.")
+        message: formatMessage(.appIdentityChanged(app.name), language: language))
     }
     let sent = await MainActor.run { runningApp.terminate() }
     guard sent else {
       return Outcome(
-        succeeded: false, message: "Could not ask \(app.name) to quit.")
+        succeeded: false,
+        message: formatMessage(.appQuitRequestFailed(app.name), language: language))
     }
     for _ in 0..<40 {
       let terminated = await MainActor.run { runningApp.isTerminated }
@@ -282,8 +339,7 @@ enum SmartRestart {
     let didTerminate = await MainActor.run { runningApp.isTerminated }
     if !didTerminate {
       return Outcome(
-        succeeded: false,
-        message: "\(app.name) did not finish quitting within 10s (it may have unsaved work).")
+        succeeded: false, message: formatMessage(.appQuitTimedOut(app.name), language: language))
     }
 
     let bundlePath = app.bundleURL.path
@@ -298,12 +354,12 @@ enum SmartRestart {
     guard launched else {
       return Outcome(
         succeeded: false,
-        message: "Closed \(app.name), but could not relaunch it. Open it from Applications.")
+        message: formatMessage(.appRelaunchFailed(app.name), language: language))
     }
     let after = await ResourceReading.settled()
     return Outcome(
       succeeded: true,
-      message: "Restarted \(app.name). "
-        + MeasuredResult.memory(.init(before: before, after: after)))
+      message: formatMessage(
+        .appRestarted(name: app.name, before: before, after: after), language: language))
   }
 }

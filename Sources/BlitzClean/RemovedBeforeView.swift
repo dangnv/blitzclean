@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 
 struct RemovedBeforeView: View {
+  @ObservedObject private var localization = AppLocalization.shared
   @ObservedObject var model: RepeatCleanupModel
   @Binding var pending: [RemovedEntry]
   @State private var showsAll = false
@@ -9,17 +10,21 @@ struct RemovedBeforeView: View {
   private static let rowLimit = 3
 
   private func detail(_ summary: RepeatCleanupModel.Summary) -> String {
-    if model.entries.isEmpty { return "Folders you remove appear here when they grow back" }
-    if model.isChecking && model.statuses.isEmpty { return "Checking what grew back…" }
+    if model.entries.isEmpty {
+      return L10n.tr("Folders you remove appear here when they grow back")
+    }
+    if model.isChecking && model.statuses.isEmpty {
+      return L10n.tr("Checking what grew back…")
+    }
     if model.entries.contains(where: {
       model.statuses[$0.id] == nil
         || (model.statuses[$0.id]?.bytes == nil && model.statuses[$0.id]?.blocker != nil)
     }) {
-      return "\(summary.regrown.count) grew back · some folders not checked yet"
+      return L10n.format("%d grew back · some folders not checked yet", summary.regrown.count)
     }
     return summary.regrown.isEmpty
-      ? "\(model.entries.count) folders · none grew back"
-      : "\(summary.regrown.count) grew back"
+      ? L10n.format("%d folders · none grew back", model.entries.count)
+      : L10n.format("%d grew back", summary.regrown.count)
   }
 
   var body: some View {
@@ -32,14 +37,19 @@ struct RemovedBeforeView: View {
     ) {
       VStack(spacing: 0) {
         HStack(spacing: 10) {
-          Text(model.message ?? "Build output, dependencies, and caches rebuild on their own.")
-            .font(BlitzType.body).foregroundStyle(BlitzUI.secondaryText).lineLimit(2)
-            .textSelection(.enabled)
+          Text(
+            model.message
+              ?? L10n.tr("Build output, dependencies, and caches rebuild on their own.")
+          )
+          .font(BlitzType.body).foregroundStyle(BlitzUI.secondaryText).lineLimit(2)
+          .textSelection(.enabled)
           Spacer()
           if model.isChecking { ProgressView().controlSize(.small) }
           if summary.ready.count > 1 {
-            Button("Review \(summary.ready.count) folders…") { pending = summary.ready }
-              .blitzButton(.secondary).controlSize(.small).disabled(!model.removing.isEmpty)
+            Button(L10n.format("Review %d folders…", summary.ready.count)) {
+              pending = summary.ready
+            }
+            .blitzButton(.secondary).controlSize(.small).disabled(!model.removing.isEmpty)
           }
         }.padding(.horizontal, 16).padding(.vertical, 12)
         ForEach(rows) { entry in
@@ -75,26 +85,27 @@ struct RemovedBeforeView: View {
         if let bytes = status?.bytes, back {
           BlitzTrailingValue(value: ByteText.full(bytes), detail: nil)
         } else if status == nil {
-          Text(model.isChecking ? "Checking…" : "Not checked")
+          Text(model.isChecking ? L10n.tr("Checking…") : L10n.tr("Not checked"))
             .font(BlitzType.caption).foregroundStyle(BlitzUI.tertiaryText)
         } else if status?.blocker != nil {
-          Text("Not measured").font(BlitzType.caption).foregroundStyle(BlitzUI.warning)
+          Text(L10n.tr("Not measured")).font(BlitzType.caption).foregroundStyle(BlitzUI.warning)
         } else {
-          BlitzStatusBadge(title: "Not back", tone: .muted)
+          BlitzStatusBadge(title: L10n.tr("Not back"), tone: .muted)
         }
-      }.frame(width: 96, alignment: .trailing)
+      }.frame(minWidth: 96, alignment: .trailing)
       Group {
         if removing {
           ProgressView().controlSize(.small)
         } else if back {
-          Button(entry.target.recipe == .pnpmPrune ? "Prune…" : "Remove again…") {
+          Button(entry.target.recipe == .pnpmPrune ? L10n.tr("Prune…") : L10n.tr("Remove again…")) {
             pending = [entry]
-          }.blitzButton(.secondary).controlSize(.small).disabled(status?.blocker != nil)
+          }.blitzButton(.secondary).controlSize(.small).fixedSize()
+            .disabled(status?.blocker != nil)
         }
-      }.frame(width: 124, alignment: .trailing)
-      BlitzActionMenu(label: "More actions for \(entry.target.title)") {
-        Button("Show in Finder") { reveal(entry.target.path) }
-        Button("Copy path") {
+      }.frame(minWidth: 124, alignment: .trailing)
+      BlitzActionMenu(label: L10n.format("More actions for %@", entry.target.title)) {
+        Button(L10n.tr("Show in Finder")) { reveal(entry.target.path) }
+        Button(L10n.tr("Copy path")) {
           Pasteboard.copy(entry.target.path)
         }
       }
@@ -108,10 +119,14 @@ struct RemovedBeforeView: View {
   }
 
   private func history(_ entry: RemovedEntry) -> String {
-    let times = entry.removals == 1 ? "Removed once" : "Removed \(entry.removals)×"
-    let last = entry.lastRemovedAt.formatted(.dateTime.month(.abbreviated).day())
-    let freed = entry.freedBytes > 0 ? " · \(ByteText.full(entry.freedBytes)) freed" : ""
-    return "\(times) · last \(last)\(freed)"
+    let times =
+      entry.removals == 1
+      ? L10n.tr("Removed once") : L10n.format("Removed %d×", entry.removals)
+    let last = L10n.formattedDate(
+      entry.lastRemovedAt, .dateTime.month(.abbreviated).day(), language: localization.language)
+    let freed =
+      entry.freedBytes > 0 ? L10n.format(" · %@ freed", ByteText.full(entry.freedBytes)) : ""
+    return L10n.format("%@ · last %@", times, last) + freed
   }
 
   private func symbol(_ recipe: RegrowRecipe) -> String {
@@ -130,30 +145,48 @@ struct RemovedBeforeView: View {
 }
 
 extension [RemovedEntry] {
-  @MainActor func confirmation(_ model: RepeatCleanupModel) -> (title: String, message: String) {
+  @MainActor func confirmation(
+    _ model: RepeatCleanupModel, language: AppLanguage = L10n.currentLanguage
+  ) -> (title: String, message: String) {
     let dependencies = contains { $0.target.recipe == .dependencies }
     let prune = contains { $0.target.recipe == .pnpmPrune }
     let title =
       count == 1
       ? (first?.target.recipe == .pnpmPrune
-        ? "Prune the pnpm store?" : "Remove \(first?.target.title ?? "folder") again?")
-      : "Remove \(count) folders again?"
+        ? L10n.tr("Prune the pnpm store?", language: language)
+        : L10n.format(
+          "Remove %@ again?", first?.target.title ?? L10n.tr("folder", language: language),
+          language: language))
+      : L10n.format("Remove %d folders again?", count, language: language)
     let rows = map { entry in
-      let size = model.statuses[entry.id]?.bytes.map(ByteText.full) ?? "Not measured"
-      let value = entry.target.recipe == .pnpmPrune ? size + " in store" : size
+      let size =
+        model.statuses[entry.id]?.bytes.map(ByteText.full)
+        ?? L10n.tr("Not measured", language: language)
+      let value =
+        entry.target.recipe == .pnpmPrune
+        ? L10n.format("%@ in store", size, language: language) : size
       return "\(entry.target.path) · \(value)"
     }
-    var notes = ["Each folder is checked again for running builds before removal."]
+    var notes = [
+      L10n.tr(
+        "Each folder is checked again for running builds before removal.", language: language)
+    ]
     if dependencies {
-      notes.append("Removed dependencies must be reinstalled before the next run.")
+      notes.append(
+        L10n.tr(
+          "Removed dependencies must be reinstalled before the next run.", language: language))
     }
-    if prune { notes.append("pnpm removes only unused packages from its store.") }
+    if prune {
+      notes.append(
+        L10n.tr("pnpm removes only unused packages from its store.", language: language))
+    }
     return (title, rows.joined(separator: "\n") + "\n\n" + notes.joined(separator: " "))
 
   }
 }
 
 struct RemovalLogView: View {
+  @ObservedObject private var localization = AppLocalization.shared
   @ObservedObject var history: CleanupOverviewModel
   @State private var showsAll = false
 
@@ -164,7 +197,9 @@ struct RemovalLogView: View {
     let rows = showsAll ? wins : Array(wins.prefix(Self.rowLimit))
     BlitzStorageSection(
       title: "Removal log", symbol: "list.bullet.rectangle",
-      detail: wins.isEmpty ? "Nothing removed yet" : "\(wins.count) removals measured on this Mac",
+      detail: wins.isEmpty
+        ? L10n.tr("Nothing removed yet")
+        : L10n.format("%d removals measured on this Mac", wins.count),
       trailing: wins.isEmpty ? nil : ByteText.full(history.ledger.internalGains),
       showsContent: true
     ) {
@@ -173,14 +208,19 @@ struct RemovalLogView: View {
           HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
               Text(win.title).font(BlitzType.rowTitle).lineLimit(1)
-              Text(win.paths.count == 1 ? win.paths[0] : "\(win.paths.count) items")
-                .font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
-                .lineLimit(1).truncationMode(.middle).help(win.paths.joined(separator: "\n"))
-                .textSelection(.enabled)
+              Text(
+                win.paths.count == 1
+                  ? win.paths[0] : L10n.format("%d items", win.paths.count)
+              )
+              .font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
+              .lineLimit(1).truncationMode(.middle).help(win.paths.joined(separator: "\n"))
+              .textSelection(.enabled)
             }.frame(maxWidth: .infinity, alignment: .leading)
             BlitzTrailingValue(
               value: (win.bytes ?? win.measuredGain).map(ByteText.full) ?? "—",
-              detail: win.date.formatted(.dateTime.month(.abbreviated).day().hour().minute())
+              detail: L10n.formattedDate(
+                win.date, .dateTime.month(.abbreviated).day().hour().minute(),
+                language: localization.language)
             ).frame(width: 120, alignment: .trailing)
           }.padding(.horizontal, 16).padding(.vertical, 9)
           if win.id != rows.last?.id { BlitzRowDivider(leading: 16) }

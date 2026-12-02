@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct DriveCleanupReviewView: View {
+  @ObservedObject private var localization = AppLocalization.shared
   let drive: StorageDrive
   let report: DriveContentsReport
   let history: CleanupOverviewModel
@@ -20,19 +21,26 @@ struct DriveCleanupReviewView: View {
       if let status { BlitzStatusLine(text: status, tone: .working) }
       VStack(alignment: .leading, spacing: 10) {
         HStack {
-          Text("Exact duplicates").font(BlitzType.title)
+          Text(L10n.tr("Exact duplicates")).font(BlitzType.title)
           Spacer()
-          Button(comparing ? "Stop comparison" : "Compare largest files") {
+          Button(comparing ? L10n.tr("Stop comparison") : L10n.tr("Compare largest files")) {
             comparing.toggle()
           }.blitzButton(.secondary).disabled(moving || pending != nil)
         }
-        Text("Compares the contents of up to \(DriveContents.fileLimit) large files per category.")
-          .font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
+        Text(
+          L10n.format(
+            "Compares the contents of up to %d large files per category.", DriveContents.fileLimit)
+        )
+        .font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
         if comparing { BlitzProgressBar(fraction: nil, height: 3) }
         if let comparison {
           Text(
-            "\(comparison.groups.count) matching groups · \(comparison.skipped) skipped"
-              + (comparison.limited ? " · comparison incomplete" : "")
+            comparison.limited
+              ? L10n.format(
+                "%d matching groups · %d skipped · comparison incomplete",
+                comparison.groups.count, comparison.skipped)
+              : L10n.format(
+                "%d matching groups · %d skipped", comparison.groups.count, comparison.skipped)
           )
           .font(BlitzType.caption)
           ForEach(comparison.groups) { group in
@@ -42,7 +50,8 @@ struct DriveCleanupReviewView: View {
               return left == right ? $0.path < $1.path : left
             }
             if let keeper = files.first {
-              Text("Keep · " + keeper.path).font(BlitzType.caption).textSelection(.enabled)
+              Text(L10n.format("Keep · %@", keeper.path)).font(BlitzType.caption)
+                .textSelection(.enabled)
               ForEach(files.dropFirst()) { file in
                 HStack {
                   Text(file.path).font(BlitzType.body).lineLimit(2).truncationMode(.middle).help(
@@ -50,9 +59,9 @@ struct DriveCleanupReviewView: View {
                   Spacer()
                   Text(ByteText.capacity(file.bytes)).monospacedDigit()
                   if protection.protects(file.path) {
-                    Text("Kept").font(BlitzType.caption)
+                    Text(L10n.tr("Kept")).font(BlitzType.caption)
                   } else {
-                    Button("Review copy") {
+                    Button(L10n.tr("Review copy")) {
                       pending = .init(
                         file: file, keeper: keeper, digest: group.digest, drive: drive)
                     }
@@ -67,34 +76,37 @@ struct DriveCleanupReviewView: View {
       }.blitzCard(padding: 16)
       if let pending {
         BlitzConfirmation(
-          title: "Move this copy to Trash?",
-          message: pending.file.path + " · " + ByteText.capacity(pending.file.bytes) + "\n\nKeep "
-            + pending.keeper.path + ". Space becomes available when the Trash is emptied.",
-          confirmTitle: "Move to Trash", onConfirm: { move(pending) },
-          onCancel: { self.pending = nil })
+          title: L10n.tr("Move this copy to Trash?"),
+          message: pending.file.path + " · " + ByteText.capacity(pending.file.bytes) + "\n\n"
+            + L10n.format(
+              "Keep %@. Space becomes available when the Trash is emptied.", pending.keeper.path),
+          confirmTitle: L10n.tr("Move to Trash"), confirmSymbol: "trash",
+          onConfirm: { move(pending) }, onCancel: { self.pending = nil })
       }
       let builds = report.contents.buildFolders.filter { !protection.protects($0.key) }.sorted {
         $0.value > $1.value
       }
       VStack(alignment: .leading, spacing: 10) {
-        Text("Rebuildable folders").font(BlitzType.title)
-        if builds.isEmpty { Text("No matching build folders to review.").font(BlitzType.body) }
+        Text(L10n.tr("Rebuildable folders")).font(BlitzType.title)
+        if builds.isEmpty {
+          Text(L10n.tr("No matching build folders to review.")).font(BlitzType.body)
+        }
         ForEach(builds.prefix(20), id: \.key) { folder in
           HStack {
             Text(folder.key).font(BlitzType.body).lineLimit(2).truncationMode(.middle).help(
               folder.key)
             Spacer()
             Text(ByteText.capacity(folder.value)).monospacedDigit()
-            Button("Review folder") { browse(folder.key) }
+            Button(L10n.tr("Review folder")) { browse(folder.key) }
               .blitzButton(.secondary)
           }
         }
       }.blitzCard(padding: 16)
       VStack(alignment: .leading, spacing: 10) {
         HStack {
-          Text("Keep always").font(BlitzType.title)
+          Text(L10n.tr("Keep always")).font(BlitzType.title)
           Spacer()
-          Button("Choose folder…") {
+          Button(L10n.tr("Choose folder…")) {
             guard let path = Finder.chooseFolder() else { return }
             guard let canonical = ReviewFile.canonicalPath(path),
               let relative = protection.relative(canonical),
@@ -102,7 +114,7 @@ struct DriveCleanupReviewView: View {
                 (StorageGuidance.visiblePath(canonical), ConnectedDrivesModel.shared.drives)),
               owner.path == drive.path
             else {
-              status = "Choose a folder on " + drive.name + "."
+              status = L10n.format("Choose a folder on %@.", drive.name)
               return
             }
             protection.set(Array(Set(kept + [relative])))
@@ -111,13 +123,13 @@ struct DriveCleanupReviewView: View {
             status = nil
           }.blitzButton(.secondary)
         }
-        Text("Folders excluded from cleanup on this drive.").font(BlitzType.caption)
+        Text(L10n.tr("Folders excluded from cleanup on this drive.")).font(BlitzType.caption)
           .foregroundStyle(BlitzUI.secondaryText)
         ForEach(kept, id: \.self) { relative in
           HStack {
             Text(relative.isEmpty ? drive.name : relative).font(BlitzType.body)
             Spacer()
-            Button("Allow cleanup") {
+            Button(L10n.tr("Allow cleanup")) {
               protection.set(kept.filter { $0 != relative })
               kept = protection.folders
             }
@@ -149,6 +161,7 @@ struct DriveCleanupReviewView: View {
     pending = nil
     guard !moving else { return }
     moving = true
+    let activeLanguage = localization.language
     Task {
       do {
         try await Task.detached(priority: .utility) { try review.trash() }.value
@@ -158,7 +171,9 @@ struct DriveCleanupReviewView: View {
             paths: [review.file.path], before: nil, after: nil, bytes: review.file.bytes))
         comparison = nil
         refresh()
-      } catch { status = "Copy kept. " + error.localizedDescription }
+      } catch {
+        status = L10n.format("Copy kept. %@", error.localizedDescription, language: activeLanguage)
+      }
       moving = false
     }
   }

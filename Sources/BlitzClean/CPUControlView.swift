@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 
 struct CPUControlView: View {
+  @ObservedObject private var localization = AppLocalization.shared
   @ObservedObject var monitor: SystemMonitor
   @ObservedObject var processes: DevProcessModel
   @ObservedObject var memory: MemoryRescueModel
@@ -65,7 +66,7 @@ struct CPUControlView: View {
         ) {
           VStack(alignment: .leading, spacing: 16) {
             HStack {
-              BlitzGroupLabel(title: "History")
+              BlitzGroupLabel(title: L10n.tr("History"))
               Spacer()
               HistoryRangePicker(seconds: $seconds)
             }
@@ -78,8 +79,8 @@ struct CPUControlView: View {
           }
         }
         VStack(alignment: .leading, spacing: 10) {
-          BlitzSectionHeader(title: "Using CPU now", count: nil) {
-            Button("Open Activity Monitor") {
+          BlitzSectionHeader(title: L10n.tr("Using CPU now"), count: nil) {
+            Button(L10n.tr("Open Activity Monitor")) {
               NSWorkspace.shared.open(
                 URL(fileURLWithPath: "/System/Applications/Utilities/Activity Monitor.app"))
             }.blitzButton(.quiet).controlSize(.small)
@@ -87,7 +88,8 @@ struct CPUControlView: View {
           LazyVStack(spacing: 0) {
             if items.isEmpty {
               BlitzEmptyRow(
-                text: processes.scannedAt == nil ? "Measuring CPU activity…" : "Nothing is busy",
+                text: processes.scannedAt == nil
+                  ? L10n.tr("Measuring CPU activity…") : L10n.tr("Nothing is busy"),
                 isLoading: processes.scannedAt == nil)
             }
             ForEach(visible) { item in
@@ -110,7 +112,9 @@ struct CPUControlView: View {
             BlitzShowAllButton(total: items.count, noun: "items", isExpanded: $showsAll)
           }
           Text(
-            "100% equals one core. Pause stops a task and keeps its state; Run in background lets it use only spare CPU."
+            L10n.tr(
+              "100% equals one core. Pause stops a task and keeps its state; Run in background lets it use only spare CPU."
+            )
           )
           .font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
         }
@@ -133,6 +137,7 @@ struct CPUControlView: View {
       if let action = pending {
         BlitzConfirmation(
           title: action.title, message: action.message, confirmTitle: action.confirmTitle,
+          confirmSymbol: action.confirmSymbol,
           onConfirm: {
             pending = nil
             action.perform()
@@ -147,20 +152,22 @@ struct CPUControlView: View {
     let tone = MenuBarTones.cpu(usage)
     let title =
       switch tone {
-      case .critical: "CPU is maxed out"
-      case .warning: "CPU is busy"
-      default: usage >= 0.5 ? "CPU is working" : "CPU is calm"
+      case .critical: L10n.tr("CPU is maxed out")
+      case .warning: L10n.tr("CPU is busy")
+      default: usage >= 0.5 ? L10n.tr("CPU is working") : L10n.tr("CPU is calm")
       }
     let top = processes.consumers.filter { $0.kind != .system }
       .max { $0.cpuPercent < $1.cpuPercent }
-    var summary = "\(PercentText.make(usage)) of \(cores) cores in use"
+    var summary = L10n.format("%@ of %d cores in use", PercentText.make(usage), cores)
     if let top, top.cpuPercent >= 50 {
-      summary += " · \(top.name) uses \(CPUText.cores(top.cpuPercent))"
+      summary += L10n.format(" · %@ uses %@", top.name, CPUText.cores(top.cpuPercent))
     }
     let thermal = monitor.snapshot.thermalStatus
     let explanation: String? =
       thermal != .nominal
-      ? "Your Mac is hot (\(thermal.title)). macOS slows the CPU until it cools; stopping busy work helps."
+      ? L10n.format(
+        "Your Mac is hot (%@). macOS slows the CPU until it cools; stopping busy work helps.",
+        thermal.title)
       : nil
     let target: ResourceConsumer? =
       runaway ?? (usage >= 0.5 && (top?.cpuPercent ?? 0) >= 100 ? top : nil)
@@ -172,8 +179,10 @@ struct CPUControlView: View {
     let busy = processes.activity.busy(.init(id: target.id, now: .now))
     let recommendation =
       busy >= ConsumerActivity.runawayAfter
-      ? "\(target.name) has used \(CPUText.cores(target.cpuPercent)) for \(ResourceLeadersSection.duration(busy))."
-      : "\(target.name) is using \(CPUText.cores(target.cpuPercent)) right now."
+      ? L10n.format(
+        "%@ has used %@ for %@.", target.name, CPUText.cores(target.cpuPercent),
+        ResourceLeadersSection.duration(busy))
+      : L10n.format("%@ is using %@ right now.", target.name, CPUText.cores(target.cpuPercent))
     let commands = commands
     let primary: ResourceVerdict.Action? =
       target.canSignal

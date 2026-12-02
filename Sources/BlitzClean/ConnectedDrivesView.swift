@@ -53,6 +53,7 @@ struct DriveDestination: Equatable {
 }
 
 struct ConnectedDrivesView: View {
+  @ObservedObject private var localization = AppLocalization.shared
   @ObservedObject private var inventory = ConnectedDrivesModel.shared
   let compact: Bool
   let open: (DriveDestination) -> Void
@@ -72,12 +73,13 @@ struct ConnectedDrivesView: View {
           } label: {
             HStack {
               Image(systemName: "externaldrive")
-              Text("Connected drives").font(BlitzType.rowTitle)
+              Text(L10n.tr("Connected drives")).font(BlitzType.rowTitle)
               Spacer()
               Text(inventory.drives.count.formatted()).font(BlitzType.caption).monospacedDigit()
               Image(systemName: trayExpanded ? "chevron.up" : "chevron.down")
             }.padding(10).contentShape(Rectangle())
-          }.buttonStyle(.plain).accessibilityValue(trayExpanded ? "Expanded" : "Collapsed")
+          }.buttonStyle(.plain)
+            .accessibilityValue(trayExpanded ? L10n.tr("Expanded") : L10n.tr("Collapsed"))
           if trayExpanded {
             ScrollView {
               VStack(spacing: 0) {
@@ -94,7 +96,7 @@ struct ConnectedDrivesView: View {
       } else {
         VStack(alignment: .leading, spacing: 10) {
           HStack {
-            Text("Connected drives").font(BlitzType.section)
+            Text(L10n.tr("Connected drives")).font(BlitzType.section)
             Spacer()
             otherVolumes
           }
@@ -116,14 +118,14 @@ struct ConnectedDrivesView: View {
           .font(BlitzType.headline).lineLimit(1).truncationMode(.middle).help(drive.path)
         Spacer()
         if drive.total > 0 {
-          Text("\(ByteText.capacity(drive.total)) total").font(BlitzType.caption)
+          Text(L10n.format("%@ total", ByteText.capacity(drive.total))).font(BlitzType.caption)
             .foregroundStyle(BlitzUI.secondaryText).fixedSize()
         }
       }
       if let used = drive.usedBytes {
         driveBreakdownButton(drive: drive, used: used)
       } else {
-        Text("Capacity unavailable").font(BlitzType.body)
+        Text(L10n.tr("Capacity unavailable")).font(BlitzType.body)
       }
       BlitzRowDivider(leading: 0)
       HStack(spacing: 8) { actions(drive) }
@@ -131,24 +133,24 @@ struct ConnectedDrivesView: View {
   }
 
   private func driveBreakdownButton(drive: StorageDrive, used: UInt64) -> some View {
-    let summary =
-      ByteText.capacity(used) + " used, " + ByteText.capacity(drive.available) + " free"
+    let summary = L10n.format(
+      "%@ used, %@ free", ByteText.capacity(used), ByteText.capacity(drive.available))
     return Button {
       open(.init(drive: drive, action: .breakdown))
     } label: {
       HStack(spacing: 22) {
         DriveCapacityRing(drive: drive, used: used, compact: false)
         VStack(alignment: .leading, spacing: 10) {
-          amount((used, "Used", DriveCapacityRing.usedColor))
-          amount((drive.available, "Free", BlitzUI.mint))
+          amount((used, L10n.tr("Used"), DriveCapacityRing.usedColor))
+          amount((drive.available, L10n.tr("Free"), BlitzUI.mint))
         }
         Spacer(minLength: 0)
         BlitzChevron()
       }.padding(.vertical, 2).contentShape(Rectangle())
     }.buttonStyle(.plain).blitzPointingHand()
-      .accessibilityLabel("Analyze " + drive.name)
+      .accessibilityLabel(L10n.format("Analyze %@", drive.name))
       .accessibilityValue(summary)
-      .help("See what uses space on " + drive.name)
+      .help(L10n.format("See what uses space on %@", drive.name))
   }
 
   private func ring(_ input: (drive: StorageDrive, used: UInt64)) -> some View {
@@ -158,10 +160,11 @@ struct ConnectedDrivesView: View {
       DriveCapacityRing(drive: input.drive, used: input.used, compact: compact)
         .contentShape(Rectangle())
     }.buttonStyle(.plain).blitzPointingHand()
-      .help("See what uses space on " + input.drive.name)
-      .accessibilityLabel("Analyze " + input.drive.name)
+      .help(L10n.format("See what uses space on %@", input.drive.name))
+      .accessibilityLabel(L10n.format("Analyze %@", input.drive.name))
       .accessibilityValue(
-        (Double(input.used) / Double(input.drive.total)).formatted(.percent) + " used")
+        L10n.format(
+          "%@ used", (Double(input.used) / Double(input.drive.total)).formatted(.percent)))
   }
 
   private func amount(_ input: (bytes: UInt64, title: String, color: Color)) -> some View {
@@ -184,8 +187,9 @@ struct ConnectedDrivesView: View {
         Text(drive.name).font(BlitzType.rowTitle).lineLimit(1).truncationMode(.middle)
         Text(
           drive.usedBytes.map {
-            "\(ByteText.capacity($0)) used · \(ByteText.capacity(drive.available)) free"
-          } ?? "Capacity unavailable"
+            L10n.format(
+              "%@ used · %@ free", ByteText.capacity($0), ByteText.capacity(drive.available))
+          } ?? L10n.tr("Capacity unavailable")
         )
         .font(BlitzType.caption).foregroundStyle(BlitzUI.supportingText)
         .lineLimit(1).minimumScaleFactor(0.8)
@@ -196,8 +200,8 @@ struct ConnectedDrivesView: View {
   }
 
   @ViewBuilder private func actions(_ drive: StorageDrive) -> some View {
-    actionButton((drive, .browse, "Browse folders", "folder"))
-    actionButton((drive, .largestFiles, "Largest files", "list.number"))
+    actionButton((drive, .browse, L10n.tr("Browse folders"), "folder"))
+    actionButton((drive, .largestFiles, L10n.tr("Largest files"), "list.number"))
   }
 
   private var footerHeight: CGFloat {
@@ -206,7 +210,7 @@ struct ConnectedDrivesView: View {
 
   @ViewBuilder private var emptyState: some View {
     if inventory.drives.isEmpty {
-      Text(inventory.loaded ? "No mounted drives found" : "Reading drives…")
+      Text(inventory.loaded ? L10n.tr("No mounted drives found") : L10n.tr("Reading drives…"))
         .font(BlitzType.caption).padding(8)
     }
   }
@@ -214,7 +218,10 @@ struct ConnectedDrivesView: View {
   @ViewBuilder private var otherVolumes: some View {
     let other = inventory.drives.filter { !$0.browsable }.count
     if other > 0 {
-      Button(showsOtherVolumes ? "Hide other volumes" : "Show other volumes · \(other)") {
+      Button(
+        showsOtherVolumes
+          ? L10n.tr("Hide other volumes") : L10n.format("Show other volumes · %d", other)
+      ) {
         showsOtherVolumes.toggle()
       }.blitzButton(.quiet).controlSize(.small)
     }
@@ -232,12 +239,13 @@ struct ConnectedDrivesView: View {
         Label(input.label, systemImage: input.symbol)
       }
     }.blitzButton(.secondary).controlSize(.small)
-      .accessibilityLabel("\(input.label) on \(input.drive.name)")
-      .help("\(input.label) on \(input.drive.path)")
+      .accessibilityLabel(L10n.format("%@ on %@", input.label, input.drive.name))
+      .help(L10n.format("%@ on %@", input.label, input.drive.path))
   }
 }
 
 private struct DriveCapacityRing: View {
+  @ObservedObject private var localization = AppLocalization.shared
   let drive: StorageDrive
   let used: UInt64
   let compact: Bool
@@ -272,10 +280,11 @@ private struct DriveCapacityRing: View {
         Text(percent).font(BlitzNumberFont.value(compact ? 10 : 21)).monospacedDigit()
           .lineLimit(1).minimumScaleFactor(0.65)
         if !compact {
-          Text("used").font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
+          Text(L10n.tr("used")).font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
         }
       }.frame(maxWidth: compact ? 30 : 74)
     }.frame(width: compact ? 43 : 108, height: compact ? 43 : 108)
-      .accessibilityElement(children: .ignore).accessibilityLabel("\(drive.name), \(percent) used")
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel("\(drive.name), \(L10n.format("%@ used", percent))")
   }
 }

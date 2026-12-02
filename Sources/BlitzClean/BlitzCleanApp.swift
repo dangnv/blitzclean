@@ -16,6 +16,7 @@ struct BlitzCleanApp: App {
 
   @StateObject private var quickClean = QuickCleanModel()
   @StateObject private var cleanNavigation = CleanNavigation()
+  @ObservedObject private var localization = AppLocalization.shared
 
   var body: some Scene {
     MenuBarExtra {
@@ -58,23 +59,23 @@ struct BlitzCleanApp: App {
     .commands {
       CommandGroup(replacing: .sidebar) {}
       CommandGroup(replacing: .appTermination) {
-        Button("Close dashboard") { NSApp.terminate(nil) }.keyboardShortcut("q")
+        Button(L10n.tr("Close dashboard")) { NSApp.terminate(nil) }.keyboardShortcut("q")
       }
       CommandGroup(replacing: .newItem) {
-        Button("Open BlitzClean") {
+        Button(L10n.tr("Open BlitzClean")) {
           NotificationCenter.default.post(name: .openWorkspace, object: nil)
         }.keyboardShortcut("0")
       }
       CommandGroup(replacing: .appSettings) {
-        Button("Settings…") {
+        Button(L10n.tr("Settings…")) {
           cleanNavigation.page = .settings
           NotificationCenter.default.post(name: .openWorkspace, object: nil)
         }.keyboardShortcut(",")
       }
-      CommandMenu("Tools") {
-        Button("Emergency controls…") { EmergencyControlsLauncher.open() }
+      CommandMenu(L10n.tr("Tools")) {
+        Button(L10n.tr("Emergency controls…")) { EmergencyControlsLauncher.open() }
           .keyboardShortcut("r", modifiers: [.control, .option, .command])
-        Button("Revive frozen app…") {
+        Button(L10n.tr("Revive frozen app…")) {
           NotificationCenter.default.post(name: .openAppRecovery, object: nil)
         }.keyboardShortcut("r", modifiers: [.command, .shift])
       }

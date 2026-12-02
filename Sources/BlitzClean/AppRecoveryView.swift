@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 
 struct AppRecoveryView: View {
+  @ObservedObject private var localization = AppLocalization.shared
   @ObservedObject var memory: MemoryRescueModel
   @ObservedObject var model: AppRecoveryModel
   @State private var search = ""
@@ -43,19 +44,20 @@ struct AppRecoveryView: View {
   var body: some View {
     let listing = listing
     return VStack(spacing: 0) {
-      BlitzPageHeader(title: "Revive apps", detail: summary) {
+      BlitzPageHeader(title: L10n.tr("Revive apps"), detail: summary) {
         if !model.accessibilityEnabled {
-          Button("Allow window checks…") { model.openAccessibilitySettings() }
+          Button(L10n.tr("Allow window checks…")) { model.openAccessibilitySettings() }
             .blitzButton(.quiet)
-            .help("Allow Accessibility to detect frozen windows before macOS flags the app.")
+            .help(
+              L10n.tr("Allow Accessibility to detect frozen windows before macOS flags the app."))
         }
         Button {
           scan(force: true)
         } label: {
-          Label("Check again", systemImage: "arrow.clockwise")
+          Label(L10n.tr("Check again"), systemImage: "arrow.clockwise")
         }.blitzButton(.quiet).disabled(model.isScanning)
         if listing.stoppedApps.count > 1 {
-          Button("Revive \(listing.stoppedApps.count) stopped") {
+          Button(L10n.format("Revive %d stopped", listing.stoppedApps.count)) {
             reviveAll(listing.stoppedApps)
           }.blitzButton(.accent).disabled(listing.isReviving)
         }
@@ -65,25 +67,28 @@ struct AppRecoveryView: View {
         VStack(alignment: .leading, spacing: 24) {
           if let status = model.status { BlitzStatusLine(text: status, tone: .working) }
           if !listing.attention.isEmpty {
-            section((title: "Stopped or frozen", count: listing.attention.count)) {
+            section((title: L10n.tr("Stopped or frozen"), count: listing.attention.count)) {
               appRows(listing.attention)
             }
           }
           if !listing.others.isEmpty {
             section(
               (
-                title: listing.attention.isEmpty && listing.crashes.isEmpty ? nil : "Running",
+                title: listing.attention.isEmpty && listing.crashes.isEmpty
+                  ? nil : L10n.tr("Running"),
                 count: listing.others.count
               )
             ) { appRows(listing.others) }
           } else if listing.attention.isEmpty && listing.crashes.isEmpty {
-            Text(search.isEmpty ? "No running apps to check" : "No matching apps")
-              .font(BlitzType.body).foregroundStyle(BlitzUI.secondaryText)
-              .frame(maxWidth: .infinity, minHeight: 56)
+            Text(
+              search.isEmpty ? L10n.tr("No running apps to check") : L10n.tr("No matching apps")
+            )
+            .font(BlitzType.body).foregroundStyle(BlitzUI.secondaryText)
+            .frame(maxWidth: .infinity, minHeight: 56)
           }
           if !listing.crashes.isEmpty {
             let lastID = listing.crashes.last?.id
-            section((title: "Quit or crashed", count: listing.crashes.count)) {
+            section((title: L10n.tr("Quit or crashed"), count: listing.crashes.count)) {
               ForEach(listing.crashes) { crash in
                 crashRow(crash)
                 if crash.id != lastID { BlitzRowDivider() }
@@ -94,16 +99,17 @@ struct AppRecoveryView: View {
         .padding(BlitzUI.pagePadding)
       }
       .safeAreaInset(edge: .top, spacing: 0) {
-        PageSearchBar(title: "Search apps", text: $search)
+        PageSearchBar(title: L10n.tr("Search apps"), text: $search)
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .safeAreaInset(edge: .bottom, spacing: 0) {
       if let app = forceQuitCandidate {
         BlitzConfirmation(
-          title: "Force quit \(app.name)?",
-          message: "Unsaved changes in \(app.name) will be lost.",
+          title: L10n.format("Force quit %@?", app.name),
+          message: L10n.format("Unsaved changes in %@ will be lost.", app.name),
           confirmTitle: "Force Quit",
+          confirmSymbol: "xmark",
           onConfirm: { runForceQuit(app) },
           onCancel: { forceQuitCandidate = nil })
       }
@@ -133,7 +139,8 @@ struct AppRecoveryView: View {
   }
 
   private var summary: String? {
-    model.isScanning ? "Checking \(model.scannedCount) of \(model.scanTotal) apps…" : nil
+    model.isScanning
+      ? L10n.format("Checking %d of %d apps…", model.scannedCount, model.scanTotal) : nil
   }
 
   private func section<Content: View>(
@@ -179,7 +186,7 @@ struct AppRecoveryView: View {
       }.disabled(forceQuit.activeApp?.id == app.id || memory.isActing(on: app))
       // Force Quit only on a stuck app; a healthy row stays compact.
       if row.needsAttention {
-        Button("Force Quit…", role: .destructive) { forceQuitCandidate = app }
+        Button(L10n.tr("Force Quit…"), role: .destructive) { forceQuitCandidate = app }
           .blitzButton(.quiet)
           .disabled(
             !app.isTerminationEligible || row.isReviving || forceQuit.activeApp != nil
@@ -187,9 +194,10 @@ struct AppRecoveryView: View {
           )
           .help(
             app.isTerminationEligible
-              ? "Unsaved changes will be lost." : "This app is protected from Force Quit."
+              ? L10n.tr("Unsaved changes will be lost.")
+              : L10n.tr("This app is protected from Force Quit.")
           )
-          .accessibilityLabel("Force Quit \(app.name)")
+          .accessibilityLabel(L10n.format("Force Quit %@", app.name))
       }
     }.blitzRow()
   }
@@ -200,16 +208,16 @@ struct AppRecoveryView: View {
       VStack(alignment: .leading, spacing: 2) {
         Text(crash.name).font(BlitzType.rowTitle).lineLimit(1)
         Text(
-          "\(crash.report == nil ? "Quit" : "Crashed") \(crash.date.formatted(.relative(presentation: .named)))"
+          "\(crash.report == nil ? L10n.tr("Quit") : L10n.tr("Crashed")) \(L10n.relativeDate(crash.date, language: localization.language))"
         ).font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText).lineLimit(1)
       }.frame(maxWidth: .infinity, alignment: .leading)
       BlitzStatusBadge(
-        title: crash.report == nil ? "Quit" : "Crashed",
+        title: crash.report == nil ? L10n.tr("Quit") : L10n.tr("Crashed"),
         tone: crash.report == nil ? .muted : .critical
       ).frame(width: 136, alignment: .trailing)
-      Button("Reopen") { model.reopen(crash) }.blitzButton(.accent).controlSize(.small)
+      Button(L10n.tr("Reopen")) { model.reopen(crash) }.blitzButton(.accent).controlSize(.small)
         .frame(width: 104, alignment: .trailing)
-      Button("Dismiss") { model.dismiss(crash) }.blitzButton(.quiet)
+      Button(L10n.tr("Dismiss")) { model.dismiss(crash) }.blitzButton(.quiet)
 
     }.blitzRow()
   }
@@ -313,27 +321,29 @@ private struct ReviveRow: Identifiable {
   }
 
   func help(accessibilityEnabled: Bool) -> String {
-    if isReviving { return "Reviving and watching the app" }
-    if isChecking { return "Checking whether the window responds" }
+    if isReviving { return L10n.tr("Reviving and watching the app") }
+    if isChecking { return L10n.tr("Checking whether the window responds") }
     if health == .running && !accessibilityEnabled && !WindowServerHangProbe.isAvailable {
-      return "The process is running. Allow Accessibility to detect frozen windows."
+      return L10n.tr("The process is running. Allow Accessibility to detect frozen windows.")
     }
-    return detail ?? title
+    return detail ?? L10n.tr(title)
   }
 }
 
 private struct ReviveStatusView: View {
+  @ObservedObject private var localization = AppLocalization.shared
   let row: ReviveRow
 
   var body: some View {
     if row.isBusy {
       HStack(spacing: 6) {
         ProgressView().controlSize(.mini)
-        Text(row.isReviving ? "Reviving…" : "Checking…").font(BlitzType.captionEmphasis)
+        Text(row.isReviving ? L10n.tr("Reviving…") : L10n.tr("Checking…"))
+          .font(BlitzType.captionEmphasis)
           .foregroundStyle(BlitzUI.secondaryText)
       }.frame(height: 24)
     } else if row.showsStatus {
-      BlitzStatusBadge(title: row.title, tone: row.tone)
+      BlitzStatusBadge(title: L10n.tr(row.title), tone: row.tone)
     }
   }
 }

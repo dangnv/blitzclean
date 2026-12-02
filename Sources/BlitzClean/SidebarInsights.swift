@@ -20,21 +20,21 @@ enum SidebarInsights {
     let leftoverCount: Int
   }
 
-  static func make(_ input: Input) -> [CleanPage: SidebarInsight] {
+  static func make(_ input: Input, language: AppLanguage? = nil) -> [CleanPage: SidebarInsight] {
     var result: [CleanPage: SidebarInsight] = [:]
     let snapshot = input.snapshot
     if input.pressure.date != .distantPast {
       result[.overview] =
         input.pressure.risk > .normal && input.pressure.limit != .none
         ? .init(
-          text: limitText(input.pressure.limit),
+          text: limitText(input.pressure.limit, language: language),
           tone: input.pressure.risk >= .critical ? .critical : .warning)
-        : .init(text: "Nothing urgent", tone: .muted)
+        : .init(text: L10n.tr("Nothing urgent", language: language), tone: .muted)
     }
     if snapshot.ramTotal > 0 {
       result[.memory] = .init(
         text: joined(
-          "\(ByteText.compact(snapshot.ramAvailable)) free",
+          L10n.format("%@ free", ByteText.compact(snapshot.ramAvailable), language: language),
           input.leads.memory.map { short($0.name) }),
         tone: input.memoryTone)
     }
@@ -45,36 +45,40 @@ enum SidebarInsights {
     }
     if snapshot.diskTotal > 0 {
       result[.storage] = .init(
-        text: "\(ByteText.compact(snapshot.diskAvailable)) free", tone: MenuBarTones.disk(snapshot))
+        text: L10n.format("%@ free", ByteText.compact(snapshot.diskAvailable), language: language),
+        tone: MenuBarTones.disk(snapshot))
     }
     result[.recovery] =
       input.recoveryCount > 0
       ? .init(
-        text: "\(input.recoveryCount) not responding", tone: .warning)
-      : .init(text: "All responding", tone: .muted)
+        text: L10n.format("%d not responding", input.recoveryCount, language: language),
+        tone: .warning)
+      : .init(text: L10n.tr("All responding", language: language), tone: .muted)
     if input.leftoverCount > 0 {
       result[.projects] = .init(
-        text: "\(input.leftoverCount) \(input.leftoverCount == 1 ? "leftover" : "leftovers")",
+        text: L10n.format(
+          input.leftoverCount == 1 ? "%d leftover" : "%d leftovers",
+          input.leftoverCount, language: language),
         tone: .warning)
     } else {
       let projects = Set(input.projectProcesses.compactMap(\.workingDirectory)).count
       let bytes = input.projectProcesses.reduce(0) { $0 + $1.memoryBytes }
       result[.projects] = .init(
         text: projects == 0
-          ? "None running"
-          : "\(projects) running · \(ByteText.compact(bytes))",
+          ? L10n.tr("None running", language: language)
+          : L10n.format("%d running · %@", projects, ByteText.compact(bytes), language: language),
         tone: .muted)
     }
-    result[.advisor] = .init(text: "On-demand HITL", tone: .muted)
+    result[.advisor] = .init(text: L10n.tr("On-demand HITL", language: language), tone: .muted)
     return result
   }
 
-  private static func limitText(_ limit: PressureLimit) -> String {
+  private static func limitText(_ limit: PressureLimit, language: AppLanguage? = nil) -> String {
     switch limit {
-    case .memory: "Memory is short"
-    case .disk: "Disk almost full"
-    case .cpu: "CPU is saturated"
-    case .none: "Nothing urgent"
+    case .memory: L10n.tr("Memory is short", language: language)
+    case .disk: L10n.tr("Disk almost full", language: language)
+    case .cpu: L10n.tr("CPU is saturated", language: language)
+    case .none: L10n.tr("Nothing urgent", language: language)
     }
   }
 

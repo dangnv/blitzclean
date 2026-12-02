@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct QuickCleanView: View {
+  @ObservedObject private var localization = AppLocalization.shared
   @ObservedObject var model: QuickCleanModel
   @ObservedObject var history: CleanupOverviewModel
   @State private var review: [CacheCandidate] = []
@@ -14,9 +15,9 @@ struct QuickCleanView: View {
     let locked = model.isBusy || !review.isEmpty
     VStack(spacing: 0) {
       if model.scannedAt == nil || (model.isScanning && model.candidates.isEmpty) {
-        BlitzEmptyRow(text: "Checking cache folders and reports…", isLoading: true)
+        BlitzEmptyRow(text: L10n.tr("Checking cache folders and reports…"), isLoading: true)
       } else if model.candidates.isEmpty && model.status == nil {
-        BlitzEmptyRow(text: "No eligible caches or reports found", isLoading: false)
+        BlitzEmptyRow(text: L10n.tr("No eligible caches or reports found"), isLoading: false)
       }
       if let status = model.status {
         BlitzStatusLine(text: status, tone: .working).padding(16)
@@ -24,17 +25,20 @@ struct QuickCleanView: View {
       if !model.candidates.isEmpty {
         HStack(spacing: 10) {
           if !caches.isEmpty {
-            Button(choosing ? "Back to caches" : "Choose items") { choosing.toggle() }
-              .blitzButton(.quiet).disabled(locked)
+            Button(choosing ? L10n.tr("Back to caches") : L10n.tr("Choose items")) {
+              choosing.toggle()
+            }
+            .blitzButton(.quiet).disabled(locked)
           }
           Spacer()
           Button {
             review = items
           } label: {
             BlitzActionLabel(
-              title: (custom ? "Review selection" : "Review caches")
+              title: (custom ? L10n.tr("Review selection") : L10n.tr("Review caches"))
                 + (items.isEmpty
-                  ? "" : " · " + ByteText.compact(items.reduce(0) { $0 + $1.tree.bytes })))
+                  ? "" : " · " + ByteText.compact(items.reduce(0) { $0 + $1.tree.bytes })),
+              symbol: "arrow.right")
           }.blitzButton(.accent).disabled(locked || items.isEmpty)
         }.padding(12)
       }
@@ -43,15 +47,18 @@ struct QuickCleanView: View {
         let includesReports = review.contains { $0.rule.kind == .diagnosticReport }
         let note =
           includesReports
-          ? "Selected reports are permanently deleted. Apps can rebuild their caches."
-          : "Apps can rebuild these caches. Downloads and builds may take longer next time."
+          ? L10n.tr("Selected reports are permanently deleted. Apps can rebuild their caches.")
+          : L10n.tr(
+            "Apps can rebuild these caches. Downloads and builds may take longer next time.")
         BlitzConfirmation(
-          title: "Delete \(ByteText.compact(bytes))?",
+          title: L10n.format("Delete %@?", ByteText.compact(bytes)),
           message: review.map {
             "\($0.rule.title) / \($0.displayName) · \(ByteText.full($0.tree.bytes))"
           }
           .joined(separator: "\n") + "\n\n" + note,
-          confirmTitle: "Delete \(review.count) \(review.count == 1 ? "item" : "items")",
+          confirmTitle: review.count == 1
+            ? L10n.tr("Delete 1 item") : L10n.format("Delete %d items", review.count),
+          confirmSymbol: "trash",
           onConfirm: {
             model.cleanReviewed(.init(items: review, history: history))
             review = []
@@ -59,7 +66,7 @@ struct QuickCleanView: View {
       }
       if custom && !model.candidates.isEmpty {
         Toggle(
-          "Select all",
+          L10n.tr("Select all"),
           isOn: Binding(
             get: { model.selectedItems.count == model.candidates.count },
             set: { model.selected = $0 ? Set(model.candidates.map(\.path)) : [] })
@@ -73,7 +80,9 @@ struct QuickCleanView: View {
         }
       }
       if !model.notes.isEmpty {
-        DisclosureGroup("Kept or skipped · \(model.notes.count)", isExpanded: $showsNotes) {
+        DisclosureGroup(
+          L10n.format("Kept or skipped · %d", model.notes.count), isExpanded: $showsNotes
+        ) {
           ForEach(Array(model.notes.enumerated()), id: \.offset) { note in
             Text(note.element).frame(maxWidth: .infinity, alignment: .leading)
           }
@@ -88,7 +97,7 @@ struct QuickCleanView: View {
     let item = input.item
     return HStack(spacing: 12) {
       Toggle(
-        "Select \(item.displayName)",
+        L10n.format("Select %@", item.displayName),
         isOn: Binding(
           get: { model.selected.contains(item.path) },
           set: {
@@ -98,11 +107,14 @@ struct QuickCleanView: View {
       ApplicationIcon(source: .file(item.path), size: 28, fallback: "folder")
       VStack(alignment: .leading, spacing: 3) {
         Text(item.displayName).font(BlitzType.rowTitle).lineLimit(1).truncationMode(.middle)
-        Text("\(item.rule.title) · unchanged for \(item.rule.kind.minimumAgeDays)+ days")
-          .font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
+        Text(
+          L10n.format(
+            "%@ · unchanged for %d+ days", item.rule.title, item.rule.kind.minimumAgeDays)
+        )
+        .font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
       }.frame(maxWidth: .infinity, alignment: .leading).help(item.rule.recipe + "\n" + item.path)
       BlitzTrailingValue(value: ByteText.full(item.tree.bytes), detail: nil)
-      Button("Show in Finder") { Finder.reveal(item.path) }.blitzButton(.quiet)
+      Button(L10n.tr("Show in Finder")) { Finder.reveal(item.path) }.blitzButton(.quiet)
         .controlSize(.small)
     }.blitzRow()
   }

@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 
 struct MemoryGuardControls: View {
+  @ObservedObject private var localization = AppLocalization.shared
   @ObservedObject var model: MemoryRescueModel
   @AppStorage(BuildBrakePolicy.key) private var buildBrake = true
   @AppStorage(BuildBrakePolicy.backgroundKey) private var backgroundBuilds = true
@@ -10,33 +11,41 @@ struct MemoryGuardControls: View {
     let anyAlert = model.alertsEnabled || model.diskAlertsEnabled
     VStack(alignment: .leading, spacing: 9) {
       Toggle(
-        "Memory alerts",
+        L10n.tr("Memory alerts"),
         isOn: Binding(
           get: { model.alertsEnabled }, set: { model.setAlertsEnabled($0) }
         ))
       Toggle(
-        "Disk alerts · \(DiskSpacePolicy.reserveLabel) reserve",
+        L10n.format("Disk alerts · %@ reserve", DiskSpacePolicy.reserveLabel),
         isOn: Binding(
           get: { model.diskAlertsEnabled }, set: { model.setDiskAlertsEnabled($0) }
         ))
-      Toggle("Run builds at background priority", isOn: $backgroundBuilds)
+      Toggle(L10n.tr("Run builds at background priority"), isOn: $backgroundBuilds)
       Text(
         backgroundBuilds
-          ? "Typechecks, compilers and agents' scripts use efficiency cores, so apps stay responsive."
-          : "Builds compete with your apps for every core."
+          ? L10n.tr(
+            "Typechecks, compilers and agents' scripts use efficiency cores, so apps stay responsive."
+          )
+          : L10n.tr("Builds compete with your apps for every core.")
       ).font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
-      Toggle("Pause builds before memory runs out", isOn: $buildBrake)
+      Toggle(L10n.tr("Pause builds before memory runs out"), isOn: $buildBrake)
       Text(
         buildBrake
-          ? "Typechecks, bundlers and scripts over 1 GB, agents' included. They resume on their own."
-          : "Builds run unchecked; a runaway typecheck can restart this Mac."
+          ? L10n.tr(
+            "Typechecks, bundlers and scripts over 1 GB, agents' included. They resume on their own."
+          )
+          : L10n.tr("Builds run unchecked; a runaway typecheck can restart this Mac.")
       ).font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
-      Text(anyAlert ? model.notificationStatus : "Alerts paused; monitoring continues")
-        .font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
+      Text(
+        anyAlert
+          ? model.localizedNotificationStatus(in: localization.language)
+          : L10n.tr("Alerts paused; monitoring continues")
+      )
+      .font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
       HStack {
-        Button("Send test alert") { Task { await model.testNotification() } }
+        Button(L10n.tr("Send test alert")) { Task { await model.testNotification() } }
           .disabled(!anyAlert)
-        Button("Notification settings…") { SystemSettingsPane.notifications.open() }
+        Button(L10n.tr("Notification settings…")) { SystemSettingsPane.notifications.open() }
       }.blitzButton(.quiet).controlSize(.small).padding(.top, 4)
     }
     .toggleStyle(BlitzSwitchStyle()).font(BlitzType.callout)

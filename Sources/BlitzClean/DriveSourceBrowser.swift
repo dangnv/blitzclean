@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 
 struct DriveSourceBrowser: View {
+  @ObservedObject private var localization = AppLocalization.shared
   @ObservedObject var model: CleanupOverviewModel
   let blocked: Bool
   let onBrowseFolders: () -> Void
@@ -23,7 +24,7 @@ struct DriveSourceBrowser: View {
         ScrollView(.horizontal, showsIndicators: false) {
           HStack(spacing: 2) {
             BlitzChip(
-              title: "All drives", symbol: "square.stack.3d.up", isSelected: allDrives,
+              title: L10n.tr("All drives"), symbol: "square.stack.3d.up", isSelected: allDrives,
               action: { model.selectReviewRoots(drives.flatMap(\.scanRoots)) })
             ForEach(drives) { drive in
               BlitzChip(
@@ -34,15 +35,15 @@ struct DriveSourceBrowser: View {
             }
             BlitzChip(
               title: customFolder.map { PathName.last($0) }
-                ?? "Folder…",
+                ?? L10n.tr("Folder…"),
               symbol: "folder", isSelected: customFolder != nil, action: chooseFolder)
           }.blitzChipGroup()
         }.fixedSize(horizontal: false, vertical: true).disabled(blocked)
         Spacer(minLength: 8)
-        Button(model.isScanning ? "Stop scan" : "Scan again") {
+        Button(model.isScanning ? L10n.tr("Stop scan") : L10n.tr("Scan again")) {
           if model.isScanning { model.cancelScan() } else { model.refresh() }
         }.blitzButton(.quiet).disabled(blocked).fixedSize()
-        Button("Browse folders", systemImage: "folder", action: onBrowseFolders)
+        Button(L10n.tr("Browse folders"), systemImage: "folder", action: onBrowseFolders)
           .blitzButton(.secondary).fixedSize()
       }
       if let customFolder {

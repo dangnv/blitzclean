@@ -3,6 +3,8 @@ import SwiftUI
 enum MemoryListingMode: String, CaseIterable {
   case apps = "By app"
   case processes = "Processes"
+
+  var localizedTitle: String { L10n.tr(rawValue) }
 }
 
 enum MemoryProcessRanking {
@@ -30,6 +32,7 @@ enum MemoryProcessRanking {
 }
 
 struct MemoryProcessesView: View {
+  @ObservedObject private var localization = AppLocalization.shared
   let processes: [ResourceProcess]
   let isLoading: Bool
   let query: String
@@ -40,16 +43,21 @@ struct MemoryProcessesView: View {
     let ranked = MemoryProcessRanking.ranked(.init(processes: processes, query: query))
     let visible = showsAll || !query.isEmpty ? ranked : Array(ranked.prefix(30))
     return VStack(alignment: .leading, spacing: 10) {
-      BlitzSectionHeader(title: "Memory by process", count: ranked.count) {
-        Text("Largest first").font(BlitzType.caption).foregroundStyle(BlitzUI.tertiaryText)
+      BlitzSectionHeader(title: L10n.tr("Memory by process"), count: ranked.count) {
+        Text(L10n.tr("Largest first")).font(BlitzType.caption)
+          .foregroundStyle(BlitzUI.tertiaryText)
       }
-      Text("Your user account · each PID shown once · memory footprint, without child processes.")
-        .font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
+      Text(
+        L10n.tr(
+          "Your user account · each PID shown once · memory footprint, without child processes.")
+      )
+      .font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
       if let scanMessage { BlitzStatusLine(text: scanMessage, tone: .warning) }
       LazyVStack(spacing: 0) {
         if visible.isEmpty {
           BlitzEmptyRow(
-            text: isLoading ? "Reading process memory…" : "No matching processes",
+            text: isLoading
+              ? L10n.tr("Reading process memory…") : L10n.tr("No matching processes"),
             isLoading: isLoading)
         }
         ForEach(visible) { process in
@@ -62,17 +70,20 @@ struct MemoryProcessesView: View {
             }.frame(maxWidth: .infinity, alignment: .leading)
             BlitzTrailingValue(
               value: process.memoryBytes.map(ByteText.full) ?? "—",
-              detail: process.memoryBytes == nil ? "Unavailable" : nil)
+              detail: process.memoryBytes == nil ? L10n.tr("Unavailable") : nil)
           }.blitzRow()
-            .help(process.directory ?? "Background process")
+            .help(process.directory ?? L10n.tr("Background process"))
           if process.id != visible.last?.id { BlitzRowDivider(leading: 56) }
         }
       }.blitzTable()
       if ranked.count > 30 && query.isEmpty {
         BlitzShowAllButton(total: ranked.count, noun: "processes", isExpanded: $showsAll)
       }
-      Text("Restricted readings show —. Process footprints do not add up to total system RAM.")
-        .font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
+      Text(
+        L10n.tr(
+          "Restricted readings show —. Process footprints do not add up to total system RAM.")
+      )
+      .font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
     }
   }
 }

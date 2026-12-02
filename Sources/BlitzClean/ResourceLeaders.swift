@@ -46,6 +46,7 @@ enum ResourceLeaders {
 
 /// Names what caused the spikes in the chart above it.
 struct ResourceLeadersSection: View {
+  @ObservedObject private var localization = AppLocalization.shared
   let samples: [ResourceSample]
   let kind: ResourceKind
   let seconds: TimeInterval
@@ -57,11 +58,17 @@ struct ResourceLeadersSection: View {
     let leaders = ResourceLeaders.rank(.init(samples: samples, kind: kind, seconds: seconds))
     VStack(alignment: .leading, spacing: 10) {
       BlitzSectionHeader(
-        title: kind == .cpu ? "Biggest CPU spikes" : "Biggest memory users", count: nil
+        title: kind == .cpu
+          ? L10n.tr("Biggest CPU spikes") : L10n.tr("Biggest memory users"),
+        count: nil
       ) {}
       LazyVStack(spacing: 0) {
         if leaders.isEmpty {
-          BlitzEmptyRow(text: "Recording which apps use the most \(noun)…", isLoading: false)
+          BlitzEmptyRow(
+            text: kind == .cpu
+              ? L10n.tr("Recording which apps use the most CPU…")
+              : L10n.tr("Recording which apps use the most memory…"),
+            isLoading: false)
         }
         let visible = Array(leaders.prefix(limit))
         ForEach(visible) { leader in
@@ -73,12 +80,12 @@ struct ResourceLeadersSection: View {
     }
   }
 
-  private var noun: String { kind == .cpu ? "CPU" : "memory" }
-
   private var caption: String {
     kind == .cpu
-      ? "Helpers count toward their app. 100% equals one core. Pick a range above to look further back."
-      : "Helpers count toward their app. Pick a range above to look further back."
+      ? L10n.tr(
+        "Helpers count toward their app. 100% equals one core. Pick a range above to look further back."
+      )
+      : L10n.tr("Helpers count toward their app. Pick a range above to look further back.")
   }
 
   private func row(_ leader: ResourceLeader) -> some View {
@@ -90,10 +97,10 @@ struct ResourceLeadersSection: View {
           .lineLimit(1)
       }
       Spacer(minLength: 12)
-      BlitzTrailingValue(value: value(leader.peak), detail: "peak")
+      BlitzTrailingValue(value: value(leader.peak), detail: L10n.tr("peak"))
       if let action = action(leader) {
-        Button(action.title, action: action.perform).blitzButton(.secondary)
-          .frame(width: 96, alignment: .trailing)
+        Button(L10n.tr(action.title), action: action.perform).blitzButton(.secondary)
+          .frame(minWidth: 96, alignment: .trailing)
       }
     }.blitzRow()
   }
@@ -105,16 +112,25 @@ struct ResourceLeadersSection: View {
   }
 
   private func detail(_ leader: ResourceLeader) -> String {
+    let lang = localization.language
     let when =
       Calendar.current.isDateInToday(leader.peakAt)
-      ? leader.peakAt.formatted(date: .omitted, time: .shortened)
-      : leader.peakAt.formatted(.dateTime.weekday(.abbreviated).hour().minute())
-    let mac = leader.systemAtPeak.map { " · Mac at \(PercentText.make($0))" } ?? ""
-    return "Top user for \(Self.duration(leader.leadDuration)) · peak \(when)\(mac)"
+      ? L10n.formattedDate(leader.peakAt, .dateTime.hour().minute(), language: lang)
+      : L10n.formattedDate(
+        leader.peakAt, .dateTime.weekday(.abbreviated).hour().minute(), language: lang)
+    let mac =
+      leader.systemAtPeak.map { L10n.format(" · Mac at %@", PercentText.make($0), language: lang) }
+      ?? ""
+    return L10n.format(
+      "Top user for %@ · peak %@", Self.duration(leader.leadDuration, language: lang), when,
+      language: lang) + mac
   }
 
-  static func duration(_ seconds: TimeInterval) -> String {
+  static func duration(_ seconds: TimeInterval, language: AppLanguage? = nil) -> String {
     let formatter = DateComponentsFormatter()
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.locale = (language ?? L10n.currentLanguage).locale
+    formatter.calendar = calendar
     formatter.unitsStyle = .abbreviated
     formatter.maximumUnitCount = 2
     formatter.allowedUnits = seconds < 60 ? [.second] : [.day, .hour, .minute]

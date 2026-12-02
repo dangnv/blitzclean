@@ -35,12 +35,19 @@ struct BlitzEmptyRow: View {
 
 /// Expands a capped list.
 struct BlitzShowAllButton: View {
+  @ObservedObject private var localization = AppLocalization.shared
   let total: Int
   let noun: String
   @Binding var isExpanded: Bool
 
   var body: some View {
-    Button(isExpanded ? "Show fewer" : "Show all \(total.formatted()) \(noun)") {
+    let lang = localization.language
+    Button(
+      isExpanded
+        ? L10n.tr("Show fewer", language: lang)
+        : L10n.format(
+          "Show all %@ %@", total.formatted(), L10n.tr(noun, language: lang), language: lang)
+    ) {
       isExpanded.toggle()
     }.blitzButton(.quiet).controlSize(.small)
   }

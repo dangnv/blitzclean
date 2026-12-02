@@ -11,23 +11,33 @@ enum AIAdvisorError: LocalizedError, Sendable {
   case emptyResponse
 
   var errorDescription: String? {
+    localizedDescription(in: L10n.currentLanguage)
+  }
+
+  func localizedDescription(in language: AppLanguage) -> String {
     switch self {
     case .missingAPIKey(let provider):
-      "Enter an API key for \(provider) before running diagnosis."
+      L10n.format(
+        "Enter an API key for %@ before running diagnosis.", provider, language: language)
     case .missingCLI(let name):
-      "\(name) CLI was not found in /opt/homebrew/bin, /usr/local/bin, or ~/.local/bin."
+      L10n.format(
+        "%@ CLI was not found in /opt/homebrew/bin, /usr/local/bin, or ~/.local/bin.", name,
+        language: language)
     case .unsupportedCLI(let detail):
-      "Installed CLI does not support required isolation flags: \(detail)"
+      L10n.format(
+        "Installed CLI does not support required isolation flags: %@", detail, language: language)
     case .invalidURL(let raw):
-      "Invalid API URL: \(raw)"
+      L10n.format("Invalid API URL: %@", raw, language: language)
     case .httpError(let code, let body):
-      "API returned HTTP \(code): \(String(body.prefix(240)))"
+      L10n.format(
+        "API returned HTTP %d: %@", code, String(body.prefix(240)), language: language)
     case .cliTimedOut(let name):
-      "\(name) timed out after 90 seconds."
+      L10n.format("%@ timed out after 90 seconds.", name, language: language)
     case .cliFailed(let code, let detail):
-      "CLI exited with status \(code): \(String(detail.prefix(240)))"
+      L10n.format(
+        "CLI exited with status %d: %@", code, String(detail.prefix(240)), language: language)
     case .emptyResponse:
-      "The AI provider returned an empty response."
+      L10n.tr("The AI provider returned an empty response.", language: language)
     }
   }
 }
@@ -56,11 +66,18 @@ enum AIAdvisorClient {
     5. Do NOT emit shell commands or claim you executed anything; the user must confirm each action card in BlitzClean.
     """
 
+  static func effectiveSystemPrompt(for language: AppLanguage) -> String {
+    guard let instruction = language.aiResponseInstruction else { return systemPrompt }
+    return "\(systemPrompt)\n\nLanguage requirement: \(instruction)"
+  }
+
   static func diagnose(
     config: AIAdvisorConfig,
     snapshot: String,
-    question: String
+    question: String,
+    language: AppLanguage = L10n.currentLanguage
   ) async throws -> String {
+    let resolvedSystemPrompt = effectiveSystemPrompt(for: language)
     let userPrompt = """
       User question: \(question)
 
@@ -70,19 +87,23 @@ enum AIAdvisorClient {
 
     switch config.provider {
     case .localCLI:
-      return try await runLocalCLI(tool: config.cliTool, userPrompt: userPrompt)
+      return try await runLocalCLI(
+        tool: config.cliTool, userPrompt: userPrompt, systemPrompt: resolvedSystemPrompt)
     case .openAI:
-      return try await callOpenAI(config: config, userPrompt: userPrompt)
+      return try await callOpenAI(
+        config: config, userPrompt: userPrompt, systemPrompt: resolvedSystemPrompt)
     case .anthropic:
-      return try await callAnthropic(config: config, userPrompt: userPrompt)
+      return try await callAnthropic(
+        config: config, userPrompt: userPrompt, systemPrompt: resolvedSystemPrompt)
     case .gemini:
-      return try await callGemini(config: config, userPrompt: userPrompt)
+      return try await callGemini(
+        config: config, userPrompt: userPrompt, systemPrompt: resolvedSystemPrompt)
     }
   }
 
-  private static func runLocalCLI(tool: AIAdvisorCLITool, userPrompt: String) async throws
-    -> String
-  {
+  private static func runLocalCLI(
+    tool: AIAdvisorCLITool, userPrompt: String, systemPrompt: String
+  ) async throws -> String {
     guard let executable = AIAdvisorCLITool.executablePath(for: tool) else {
       throw AIAdvisorError.missingCLI(tool.title)
     }
@@ -246,9 +267,9 @@ enum AIAdvisorClient {
     return CommandRunner.Environment(set: env, removed: [], clearInherited: true)
   }
 
-  private static func callOpenAI(config: AIAdvisorConfig, userPrompt: String) async throws
-    -> String
-  {
+  private static func callOpenAI(
+    config: AIAdvisorConfig, userPrompt: String, systemPrompt: String
+  ) async throws -> String {
     guard !config.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
       throw AIAdvisorError.missingAPIKey(config.provider.rawValue)
     }
@@ -286,9 +307,9 @@ enum AIAdvisorClient {
     return content
   }
 
-  private static func callAnthropic(config: AIAdvisorConfig, userPrompt: String) async throws
-    -> String
-  {
+  private static func callAnthropic(
+    config: AIAdvisorConfig, userPrompt: String, systemPrompt: String
+  ) async throws -> String {
     guard !config.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
       throw AIAdvisorError.missingAPIKey(config.provider.rawValue)
     }
@@ -325,9 +346,9 @@ enum AIAdvisorClient {
     return text
   }
 
-  private static func callGemini(config: AIAdvisorConfig, userPrompt: String) async throws
-    -> String
-  {
+  private static func callGemini(
+    config: AIAdvisorConfig, userPrompt: String, systemPrompt: String
+  ) async throws -> String {
     guard !config.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
       throw AIAdvisorError.missingAPIKey(config.provider.rawValue)
     }

@@ -64,7 +64,9 @@ final class DriveBreakdownModel: ObservableObject {
         // Keep the last known protection rather than marking every version protected or deletable.
         if message == nil {
           message = .init(
-            text: "Couldn't read installed iOS simulator versions: \(error.reason).",
+            text: L10n.format(
+              "Couldn't read installed iOS simulator versions: %@.", error.reason,
+              language: AppLocalization.shared.language),
             tone: .warning)
         }
       }
@@ -190,31 +192,40 @@ final class DriveBreakdownModel: ObservableObject {
       var last: BlitzStatusMessage?
       for (index, unit) in valid.enumerated() {
         busyID = unit.id
-        removal = .init(current: unit.title, done: index, total: valid.count, freed: total)
+        let activeLanguage = AppLocalization.shared.language
+        removal = .init(
+          current: unit.localizedTitle(in: activeLanguage), done: index, total: valid.count,
+          freed: total)
         let result = await perform(unit)
         total += result.freed
         combined.removed += result.outcome.removed
         combined.skippedOpen += result.outcome.skippedOpen
         combined.skippedRecent += result.outcome.skippedRecent
         combined.failed += result.outcome.failed
-        last = result.outcome.message(.init(unit: unit, freed: result.freed))
+        last = result.outcome.message(
+          .init(unit: unit, freed: result.freed), language: AppLocalization.shared.language)
       }
       if valid.count == 1 {
         message = last
       } else {
+        let activeLanguage = AppLocalization.shared.language
         var summary = combined
         summary.note = nil
         message = summary.message(
           .init(
             unit: .system(
               .init(
-                id: "batch", title: "\(valid.count) caches", detail: "", bytes: 0)),
-            freed: total))
+                id: "batch", title: L10n.format("%d caches", valid.count, language: activeLanguage),
+                detail: "", bytes: 0)),
+            freed: total),
+          language: activeLanguage)
       }
       if let result = message {
         let after = await ResourceReading.settled()
+        let activeLanguage = AppLocalization.shared.language
         message = .init(
-          text: result.text + " " + MeasuredResult.disk(.init(before: before, after: after)),
+          text: result.text + " "
+            + MeasuredResult.disk(.init(before: before, after: after), language: activeLanguage),
           tone: result.tone)
       }
       busyID = nil
@@ -322,20 +333,32 @@ struct DriveRemovalOutcome: Sendable {
     let freed: UInt64
   }
 
-  @MainActor func message(_ input: MessageInput) -> BlitzStatusMessage {
+  @MainActor func message(
+    _ input: MessageInput, language: AppLanguage = AppLocalization.shared.language
+  ) -> BlitzStatusMessage {
     if let note, removed.isEmpty { return .init(text: note, tone: .warning) }
+    let title = input.unit.localizedTitle(in: language)
     var parts: [String] = []
     if input.unit.removal == .uninstall {
-      parts.append("\(input.unit.title) moved to Trash. Empty Trash to free its space.")
+      parts.append(
+        L10n.format(
+          "%@ moved to Trash. Empty Trash to free its space.", title, language: language))
     } else {
       parts.append(
         input.freed > 0
-          ? "Deleted \(ByteText.full(input.freed)) from \(input.unit.title)."
-          : "\(input.unit.title): nothing could be deleted.")
+          ? L10n.format(
+            "Deleted %@ from %@.", ByteText.full(input.freed), title, language: language)
+          : L10n.format("%@: nothing could be deleted.", title, language: language))
     }
-    if skippedOpen > 0 { parts.append("\(skippedOpen) in use by an app kept.") }
-    if skippedRecent > 0 { parts.append("\(skippedRecent) used recently kept.") }
-    if !failed.isEmpty { parts.append("\(failed.count) protected by macOS kept.") }
+    if skippedOpen > 0 {
+      parts.append(L10n.format("%d in use by an app kept.", skippedOpen, language: language))
+    }
+    if skippedRecent > 0 {
+      parts.append(L10n.format("%d used recently kept.", skippedRecent, language: language))
+    }
+    if !failed.isEmpty {
+      parts.append(L10n.format("%d protected by macOS kept.", failed.count, language: language))
+    }
     if let note { parts.append(note) }
     return .init(text: parts.joined(separator: " "), tone: removed.isEmpty ? .warning : .working)
   }
@@ -371,8 +394,8 @@ enum DriveRemover {
       switch openFiles(under: request.unit.paths) {
       case .success(let files): open = files
       case .failure(let error):
-        outcome.note =
-          "Couldn't check which files apps have open: \(error.reason). Nothing was deleted."
+        outcome.note = L10n.format(
+          "Couldn't check which files apps have open: %@. Nothing was deleted.", error.reason)
         return outcome
       }
     } else {
@@ -456,8 +479,9 @@ enum DriveRemover {
       if result.status == 0 {
         outcome.removed = [trash]
       } else {
-        outcome.note =
+        outcome.note = L10n.tr(
           "macOS blocked access to the Trash. Allow Full Disk Access in Settings, or empty it in Finder."
+        )
       }
       return outcome
     }
@@ -473,7 +497,7 @@ enum DriveRemover {
         DriveCatalog.leftover(bundleID: bundleID) != nil,
         ReviewFile.canonicalPath(path) == path
       else {
-        outcome.note = "The app for this data is installed again, so it was kept."
+        outcome.note = L10n.tr("The app for this data is installed again, so it was kept.")
         continue
       }
       do {
@@ -481,7 +505,7 @@ enum DriveRemover {
         outcome.removed.append(path)
       } catch {
         outcome.failed.append(path)
-        outcome.note = "macOS kept it: \(error.localizedDescription)"
+        outcome.note = L10n.format("macOS kept it: %@", error.localizedDescription)
       }
     }
     return outcome
@@ -491,7 +515,7 @@ enum DriveRemover {
   private static func deleteSimulators() -> DriveRemovalOutcome {
     var outcome = DriveRemovalOutcome()
     guard let devices = try? SimulatorDeviceService().list() else {
-      outcome.note = "Could not read simulator devices. Check that Xcode is installed."
+      outcome.note = L10n.tr("Could not read simulator devices. Check that Xcode is installed.")
       return outcome
     }
     let root = NSHomeDirectory() + "/Library/Developer/CoreSimulator/Devices/"
@@ -524,7 +548,7 @@ enum DriveRemover {
       !path.contains("\""), !path.contains("\\"),
       let runtime = SimulatorRuntimeAsset.read(path)
     else {
-      outcome.note = "This iOS version changed since the scan. Scan again."
+      outcome.note = L10n.tr("This iOS version changed since the scan. Scan again.")
       return outcome
     }
     // The same version can be installed twice: once from this download and once from a copy Xcode
@@ -534,8 +558,8 @@ enum DriveRemover {
     switch SimulatorRuntimeCopies.list() {
     case .success(let copies): listed = copies
     case .failure(let error):
-      outcome.note =
-        "Couldn't read installed iOS simulator versions: \(error.reason). Nothing was deleted."
+      outcome.note = L10n.format(
+        "Couldn't read installed iOS simulator versions: %@. Nothing was deleted.", error.reason)
       return outcome
     }
     let copies = listed.filter { $0.build == runtime.build }
@@ -549,9 +573,9 @@ enum DriveRemover {
       switch SimulatorRuntimeCopies.list() {
       case .success(let copies): registered = copies
       case .failure(let error):
-        outcome.note =
-          "macOS kept iOS \(runtime.version). Couldn't read installed iOS simulator versions "
-          + "after registering it again: \(error.reason)."
+        outcome.note = L10n.format(
+          "macOS kept iOS %@. Couldn't read installed iOS simulator versions after registering it again: %@.",
+          runtime.version, error.reason)
         outcome.failed = [path]
         return outcome
       }
@@ -561,16 +585,18 @@ enum DriveRemover {
       if !waitUntilGone(path) {
         outcome.note =
           added.output.localizedCaseInsensitiveContains("almost full")
-          ? "macOS protects iOS \(runtime.version). Removing it needs about "
-            + "\(ByteText.compact(request.unit.bytes)) of free space first. Free some space, then try again."
-          : "macOS kept iOS \(runtime.version). Remove it in Xcode › Settings › Components."
+          ? L10n.format(
+            "macOS protects iOS %@. Removing it needs about %@ of free space first. Free some space, then try again.",
+            runtime.version, ByteText.compact(request.unit.bytes))
+          : L10n.format(
+            "macOS kept iOS %@. Remove it in Xcode › Settings › Components.", runtime.version)
         outcome.failed = [path]
         return outcome
       }
     }
     if FileManager.default.fileExists(atPath: path) {
-      outcome.note =
-        "macOS kept iOS \(runtime.version). Remove it in Xcode › Settings › Components."
+      outcome.note = L10n.format(
+        "macOS kept iOS %@. Remove it in Xcode › Settings › Components.", runtime.version)
       outcome.failed = [path]
     } else {
       outcome.removed = [path]
@@ -599,21 +625,24 @@ enum DriveRemover {
   /// Moves an app to the Trash through Finder, which asks for a password when macOS requires one.
   @MainActor static func uninstall(_ unit: DriveUnit) async -> DriveRemovalOutcome {
     var outcome = DriveRemovalOutcome()
+    let language = AppLocalization.shared.language
     guard let path = unit.paths.first, path.hasSuffix(".app"),
       path.hasPrefix("/Applications/")
         || path.hasPrefix(FileManager.default.homeDirectoryForCurrentUser.path + "/Applications/"),
       ReviewFile.canonicalPath(path) == path,
       path != Bundle.main.bundlePath
     else {
-      outcome.note = "This app cannot be removed here."
+      outcome.note = L10n.tr("This app cannot be removed here.", language: language)
       return outcome
     }
     if NSWorkspace.shared.runningApplications.contains(where: { $0.bundleURL?.path == path }) {
-      outcome.note = "Quit \(unit.title) first, then delete it."
+      outcome.note = L10n.format(
+        "Quit %@ first, then delete it.", unit.title, language: language)
       return outcome
     }
     do { try RemovalGate.check(.init(path: path, expected: nil, method: .trash)) } catch {
-      outcome.note = "\(unit.title) was kept: \(error.localizedDescription)"
+      outcome.note = L10n.format(
+        "%@ was kept: %@", unit.title, error.localizedDescription, language: language)
       return outcome
     }
     let url = URL(fileURLWithPath: path)
@@ -621,7 +650,8 @@ enum DriveRemover {
       NSWorkspace.shared.recycle([url]) { _, error in continuation.resume(returning: error) }
     }
     if let error {
-      outcome.note = "\(unit.title) was kept: \(error.localizedDescription)"
+      outcome.note = L10n.format(
+        "%@ was kept: %@", unit.title, error.localizedDescription, language: language)
     } else {
       outcome.removed = [path]
     }

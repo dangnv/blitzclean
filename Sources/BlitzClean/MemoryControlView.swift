@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 
 struct MemoryControlView: View {
+  @ObservedObject private var localization = AppLocalization.shared
   @ObservedObject var monitor: SystemMonitor
   @ObservedObject var model: MemoryRescueModel
   @ObservedObject var processes: DevProcessModel
@@ -49,7 +50,7 @@ struct MemoryControlView: View {
               compressed: model.sample?.compressed, swap: model.sample?.swapUsed,
               tone: verdict.tone)
             HStack {
-              BlitzGroupLabel(title: "History")
+              BlitzGroupLabel(title: L10n.tr("History"))
               Spacer()
               HistoryRangePicker(seconds: $seconds)
             }
@@ -63,7 +64,7 @@ struct MemoryControlView: View {
         HStack {
           BlitzSegmentedPicker(
             title: "Memory breakdown", options: MemoryListingMode.allCases,
-            selection: $listingMode, label: { $0.rawValue }
+            selection: $listingMode, label: { $0.localizedTitle }
           ).frame(maxWidth: 280)
           Spacer()
           detachedButton
@@ -95,7 +96,8 @@ struct MemoryControlView: View {
     .safeAreaInset(edge: .top, spacing: 0) {
       PageSearchBar(
         title: listingMode == .processes
-          ? "Search processes, apps or PID" : "Search apps, AI sessions or projects",
+          ? L10n.tr("Search processes, apps or PID")
+          : L10n.tr("Search apps, AI sessions or projects"),
         text: $query)
     }
     .task {
@@ -106,6 +108,7 @@ struct MemoryControlView: View {
       if let action = pending {
         BlitzConfirmation(
           title: action.title, message: action.message, confirmTitle: action.confirmTitle,
+          confirmSymbol: action.confirmSymbol,
           onConfirm: {
             pending = nil
             action.perform()
@@ -123,19 +126,25 @@ struct MemoryControlView: View {
     let gib: UInt64 = 1_024 * 1_024 * 1_024
     let title =
       switch risk {
-      case .normal: "Memory is fine"
-      case .growing: "Memory use is rising"
-      case .warning: "Memory is short"
-      case .critical: "Memory is critically short"
+      case .normal: L10n.tr("Memory is fine")
+      case .growing: L10n.tr("Memory use is rising")
+      case .warning: L10n.tr("Memory is short")
+      case .critical: L10n.tr("Memory is critically short")
       }
-    var summary =
-      "\(ByteText.compact(snapshot.ramUsed)) of \(ByteText.compact(snapshot.ramTotal)) in use · \(ByteText.compact(snapshot.ramAvailable)) free"
-    if swap >= gib { summary += " · \(ByteText.compact(swap)) moved to disk" }
+    var summary = L10n.format(
+      "%@ of %@ in use · %@ free",
+      ByteText.compact(snapshot.ramUsed),
+      ByteText.compact(snapshot.ramTotal),
+      ByteText.compact(snapshot.ramAvailable))
+    if swap >= gib { summary += L10n.format(" · %@ moved to disk", ByteText.compact(swap)) }
     let explanation: String? =
       if risk >= .warning {
-        "macOS is moving memory to disk, which slows every app. Close what you are not using."
+        L10n.tr(
+          "macOS is moving memory to disk, which slows every app. Close what you are not using.")
       } else if swap >= snapshot.ramTotal / 4, swap >= 4 * gib {
-        "\(ByteText.compact(swap)) is still on disk from earlier. It drains as memory frees up; a restart clears it at once."
+        L10n.format(
+          "%@ is still on disk from earlier. It drains as memory frees up; a restart clears it at once.",
+          ByteText.compact(swap))
       } else { nil }
     let commands = commands
     if let first = idle.first {
@@ -143,19 +152,30 @@ struct MemoryControlView: View {
       let idleFor = processes.activity.idle(.init(id: first.id, now: .now))
       return ResourceVerdict(
         title: title, tone: risk.tone, summary: summary, explanation: explanation,
-        recommendation:
-          "\(first.name) has been idle \(ResourceLeadersSection.duration(idleFor)) and holds \(ByteText.compact(first.memoryBytes)).",
-        primary: .init(title: "\(commands.stopTitle(first)) \(short(first.name))") {
+        recommendation: L10n.format(
+          "%@ has been idle %@ and holds %@.",
+          first.name, ResourceLeadersSection.duration(idleFor), ByteText.compact(first.memoryBytes)),
+        primary: .init(
+          title: "\(L10n.tr(commands.stopTitle(first))) \(short(first.name))",
+          symbol: BlitzActionLabel.symbol(commands.stopTitle(first))
+        ) {
           commands.stop(first)
         },
         secondary: idle.count > 1
-          ? .init(title: "Free \(ByteText.compact(total))") {
+          ? .init(
+            title: L10n.format("Free %@", ByteText.compact(total)),
+            symbol: "sparkles"
+          ) {
             pending = .init(
-              title: "Stop \(idle.count) idle items?",
+              title: L10n.format("Stop %d idle items?", idle.count),
               message: idle.map { "\($0.name) · \(ByteText.compact($0.memoryBytes))" }.joined(
                 separator: "\n")
-                + "\n\nNone of these used the CPU in the last 30 minutes. Apps are asked to quit, so their save dialogs can still appear.",
-              confirmTitle: "Free \(ByteText.compact(total))",
+                + "\n\n"
+                + L10n.tr(
+                  "None of these used the CPU in the last 30 minutes. Apps are asked to quit, so their save dialogs can still appear."
+                ),
+              confirmTitle: L10n.format("Free %@", ByteText.compact(total)),
+              confirmSymbol: "sparkles",
               perform: { commands.stopAll(idle) })
           } : nil)
     }
@@ -164,9 +184,12 @@ struct MemoryControlView: View {
     {
       return ResourceVerdict(
         title: title, tone: risk.tone, summary: summary, explanation: explanation,
-        recommendation:
-          "\(top.name) uses the most memory: \(ByteText.compact(top.memoryBytes)).",
-        primary: .init(title: "\(commands.stopTitle(top)) \(short(top.name))") {
+        recommendation: L10n.format(
+          "%@ uses the most memory: %@.", top.name, ByteText.compact(top.memoryBytes)),
+        primary: .init(
+          title: "\(L10n.tr(commands.stopTitle(top))) \(short(top.name))",
+          symbol: BlitzActionLabel.symbol(commands.stopTitle(top))
+        ) {
           commands.stop(top)
         }, secondary: nil)
     }
@@ -184,15 +207,16 @@ struct MemoryControlView: View {
   @ViewBuilder private var detachedButton: some View {
     let detached = processes.threads.filter { $0.isDetached && !$0.isPaused }
     if !detached.isEmpty {
-      Button("Quit \(detached.count) detached…") {
+      Button(L10n.format("Quit %d detached…", detached.count)) {
         pending = .init(
-          title: "Quit \(detached.count) detached AI agents?",
+          title: L10n.format("Quit %d detached AI agents?", detached.count),
           message:
-            "Their app or terminal already closed, so nothing is using them. \(detached.map { $0.project ?? $0.name }.joined(separator: ", ")) · \(ByteText.full(detached.reduce(0) { $0 + $1.memoryBytes })).",
+            "\(L10n.tr("Agents whose app or terminal already closed")). \(detached.map { $0.project ?? $0.name }.joined(separator: ", ")) · \(ByteText.full(detached.reduce(0) { $0 + $1.memoryBytes })).",
           confirmTitle: "Quit detached",
+          confirmSymbol: "xmark",
           perform: { for thread in detached { processes.stopThread(thread, force: false) } })
       }.blitzButton(.secondary).controlSize(.small)
-        .help("Agents whose app or terminal already closed")
+        .help(L10n.tr("Agents whose app or terminal already closed"))
     }
   }
 
@@ -201,15 +225,16 @@ struct MemoryControlView: View {
       showsAll || !query.isEmpty ? consumers : Array(consumers.prefix(Self.rowLimit))
     let threads = processes.threadsByID
     return VStack(alignment: .leading, spacing: 10) {
-      BlitzSectionHeader(title: "Using memory", count: consumers.count) {
-        Text("Helpers count toward their app").font(BlitzType.caption)
+      BlitzSectionHeader(title: L10n.tr("Using memory"), count: consumers.count) {
+        Text(L10n.tr("Helpers count toward their app")).font(BlitzType.caption)
           .foregroundStyle(BlitzUI.tertiaryText)
       }
       LazyVStack(spacing: 0) {
         if consumers.isEmpty {
           BlitzEmptyRow(
             text: processes.scannedAt == nil
-              ? "Reading what uses memory…" : query.isEmpty ? "Nothing to show" : "No matches",
+              ? L10n.tr("Reading what uses memory…")
+              : query.isEmpty ? L10n.tr("Nothing to show") : L10n.tr("No matches"),
             isLoading: processes.scannedAt == nil)
         }
         ForEach(visible) { consumer in
@@ -235,7 +260,7 @@ struct MemoryControlView: View {
       model.incidents.filter { $0.kind == "pressure" && $0.date > since }.prefix(8))
     if !events.isEmpty {
       VStack(alignment: .leading, spacing: 10) {
-        BlitzSectionHeader(title: "Pressure in the last 24 hours", count: nil) {}
+        BlitzSectionHeader(title: L10n.tr("Pressure in the last 24 hours"), count: nil) {}
         VStack(spacing: 0) {
           ForEach(events) { event in
             HStack(spacing: 12) {
@@ -296,9 +321,9 @@ struct AIThreadRow: View {
           Text(thread.displayName)
             .font(BlitzType.rowTitle).lineLimit(1)
           if thread.isPaused {
-            BlitzStatusBadge(title: "Paused", tone: .warning)
+            BlitzStatusBadge(title: L10n.tr("Paused"), tone: .warning)
           } else if thread.isDetached {
-            BlitzStatusBadge(title: "Detached", tone: .warning)
+            BlitzStatusBadge(title: L10n.tr("Detached"), tone: .warning)
           }
         }
         Text(thread.identityDetail).font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
@@ -319,15 +344,15 @@ struct AIThreadRow: View {
             : "End these local workers to release their memory. Remote generation may continue.")
       BlitzActionMenu(label: "More actions for \(thread.displayName)") {
         if thread.isPaused {
-          Button("Stop", action: onQuit)
+          Button(L10n.tr("Stop"), action: onQuit)
         } else {
-          Button("Suspend — keeps memory", action: onPause)
+          Button(L10n.tr("Suspend — keeps memory"), action: onPause)
         }
-        Button("Force Quit…", role: .destructive) { onForceQuit() }
+        Button(L10n.tr("Force Quit…"), role: .destructive) { onForceQuit() }
         if let directory = thread.directory {
-          Button("Show project in Finder") { Finder.reveal(directory) }
+          Button(L10n.tr("Show project in Finder")) { Finder.reveal(directory) }
         }
-        Button("Copy process IDs") {
+        Button(L10n.tr("Copy process IDs")) {
           Pasteboard.copy(thread.processIDs.map(String.init).joined(separator: " "))
         }
       }.disabled(isBusy)
@@ -349,7 +374,8 @@ struct AIThreadRow: View {
       parts.append("up \(MemoryControlView.uptime(since: startedAt))")
     }
     parts.append(
-      thread.processIDs.count == 1 ? "1 process" : "\(thread.processIDs.count) processes")
+      thread.processIDs.count == 1
+        ? L10n.tr("1 process") : L10n.format("%d processes", thread.processIDs.count))
     if !thread.isPaused, thread.cpuPercent >= 5 {
       parts.append("\(thread.cpuPercent.formatted(.number.precision(.fractionLength(0))))% CPU")
     }
@@ -408,17 +434,20 @@ struct MemoryComposition: View {
         ForEach(parts) { part in
           HStack(spacing: 6) {
             RoundedRectangle(cornerRadius: 2).fill(part.color).frame(width: 8, height: 8)
-            Text(part.id).font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
+            Text(L10n.tr(part.id)).font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
             Text(ByteText.compact(part.bytes)).font(BlitzType.captionEmphasis).monospacedDigit()
               .contentTransition(.numericText())
           }
         }
         Spacer(minLength: 0)
         if let swap, swap > 0 {
-          Label("\(ByteText.compact(swap)) moved to disk", systemImage: "arrow.down.to.line")
-            .font(BlitzType.captionEmphasis).monospacedDigit()
-            .foregroundStyle(swap >= total / 4 ? BlitzUI.warning : BlitzUI.secondaryText)
-            .help("Memory macOS moved to disk (swap). Reading it back is slow.")
+          Label(
+            L10n.format("%@ moved to disk", ByteText.compact(swap)),
+            systemImage: "arrow.down.to.line"
+          )
+          .font(BlitzType.captionEmphasis).monospacedDigit()
+          .foregroundStyle(swap >= total / 4 ? BlitzUI.warning : BlitzUI.secondaryText)
+          .help(L10n.tr("Memory macOS moved to disk (swap). Reading it back is slow."))
         }
       }
     }

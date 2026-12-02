@@ -28,29 +28,36 @@ enum MeasuredResult {
   /// Changes smaller than this are noise from other apps.
   static let noticeable: UInt64 = 100_000_000
 
-  static func disk(_ change: Change) -> String {
+  static func disk(_ change: Change, language: AppLanguage = .en) -> String {
     line(
-      .init(noun: "Free disk space", before: change.before.diskFree, after: change.after.diskFree))
+      .init(
+        noun: L10n.tr("Free disk space", language: language), before: change.before.diskFree,
+        after: change.after.diskFree, language: language))
   }
 
-  static func memory(_ change: Change) -> String {
+  static func memory(_ change: Change, language: AppLanguage = .en) -> String {
     line(
-      .init(noun: "Free memory", before: change.before.memoryFree, after: change.after.memoryFree))
+      .init(
+        noun: L10n.tr("Free memory", language: language), before: change.before.memoryFree,
+        after: change.after.memoryFree, language: language))
   }
 
   private struct Line {
     let noun: String
     let before: UInt64
     let after: UInt64
+    let language: AppLanguage
   }
 
   private static func line(_ input: Line) -> String {
     let rise = input.after > input.before ? input.after - input.before : 0
     guard rise >= noticeable else {
-      return
-        "\(input.noun) is still \(ByteText.compact(input.after)); other apps may be using what was freed."
+      return L10n.format(
+        "%@ is still %@; other apps may be using what was freed.", input.noun,
+        ByteText.compact(input.after), language: input.language)
     }
-    return
-      "\(input.noun) went from \(ByteText.compact(input.before)) to \(ByteText.compact(input.after))."
+    return L10n.format(
+      "%@ went from %@ to %@.", input.noun, ByteText.compact(input.before),
+      ByteText.compact(input.after), language: input.language)
   }
 }

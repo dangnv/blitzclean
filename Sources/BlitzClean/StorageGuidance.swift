@@ -168,6 +168,23 @@ struct StorageGuidance: Equatable, Sendable {
     return read(item.path)
   }
 
+  func localizedReason(in language: AppLanguage = L10n.currentLanguage) -> String {
+    let keptPrefix = "Kept · "
+    if reason.hasPrefix(keptPrefix) {
+      let blocker = String(reason.dropFirst(keptPrefix.count))
+      return L10n.format("Kept · %@", L10n.tr(blocker, language: language), language: language)
+    }
+    return L10n.tr(reason, language: language)
+  }
+
+  func localizedCaption(_ path: String, in language: AppLanguage = L10n.currentLanguage) -> String {
+    let translated = localizedReason(in: language)
+    guard let owner = StorageOwner.forPath(path)?.rawValue,
+      !reason.lowercased().hasPrefix(owner.lowercased())
+    else { return translated }
+    return owner + " · " + translated
+  }
+
   func caption(_ path: String) -> String {
     guard let owner = StorageOwner.forPath(path)?.rawValue,
       !reason.lowercased().hasPrefix(owner.lowercased())

@@ -198,7 +198,9 @@ final class DriveContentsModel: ObservableObject {
         !contents.incompleteFolders.contains("/"),
         Self.stillMounted(drive)
       else {
-        message = "The scan could not finish. Reconnect the drive or check folder access."
+        message = L10n.tr(
+          "The scan could not finish. Reconnect the drive or check folder access.",
+          language: AppLocalization.shared.language)
         return
       }
       let folders = Dictionary(
@@ -214,7 +216,11 @@ final class DriveContentsModel: ObservableObject {
           try FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
           try JSONEncoder().encode(next).write(to: url, options: .atomic)
-        } catch { message = "Scan finished. Its comparison could not be saved." }
+        } catch {
+          message = L10n.tr(
+            "Scan finished. Its comparison could not be saved.",
+            language: AppLocalization.shared.language)
+        }
       }
     }
   }

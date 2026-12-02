@@ -204,6 +204,27 @@ extension DriveUnit {
       id: input.id, title: input.title, detail: input.detail, group: .system, paths: [],
       removal: .none, minimumAge: 0, bytes: input.bytes, folders: 0, partial: false)
   }
+
+  /// Localized display title while keeping persisted JSON `title` canonical.
+  func localizedTitle(in language: AppLanguage = L10n.currentLanguage) -> String {
+    if id.hasPrefix("app:") || id.hasPrefix("home:") || id.hasPrefix("lib:") {
+      return title
+    }
+    return L10n.tr(title, language: language)
+  }
+
+  /// Localized display detail while keeping persisted JSON `detail` canonical.
+  func localizedDetail(in language: AppLanguage = L10n.currentLanguage) -> String {
+    let runtimePrefix = "Simulator version "
+    let runtimeSuffix = " · its simulated devices go with it"
+    if detail.hasPrefix(runtimePrefix), detail.hasSuffix(runtimeSuffix) {
+      let build = String(detail.dropFirst(runtimePrefix.count).dropLast(runtimeSuffix.count))
+      return L10n.format(
+        "Simulator version %@ · its simulated devices go with it", build, language: language)
+    }
+    if id == DriveCatalog.homeLoose { return detail }
+    return L10n.tr(detail, language: language)
+  }
 }
 
 /// Decides which unit owns each folder on the main drive. Pure, so the rules are testable.

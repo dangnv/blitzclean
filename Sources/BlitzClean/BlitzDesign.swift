@@ -290,6 +290,7 @@ struct BlitzChip: View {
 }
 
 struct BlitzProcessButton: View {
+  @ObservedObject private var localization = AppLocalization.shared
   let title: String
   let label: String
   let isBusy: Bool
@@ -299,7 +300,7 @@ struct BlitzProcessButton: View {
     Button(action: action) {
       HStack(spacing: 6) {
         if isBusy { ProgressView().controlSize(.mini) }
-        Text(title)
+        Text(L10n.tr(title, language: localization.language))
       }.frame(minWidth: 42)
     }.blitzButton(.secondary).controlSize(.regular)
       .disabled(isBusy).accessibilityLabel(label)
@@ -307,6 +308,7 @@ struct BlitzProcessButton: View {
 }
 
 struct BlitzSearchField: View {
+  @ObservedObject private var localization = AppLocalization.shared
   let title: String
   @Binding var text: String
   @FocusState private var focused: Bool
@@ -323,7 +325,9 @@ struct BlitzSearchField: View {
           text = ""
         } label: {
           Image(systemName: "xmark.circle.fill").foregroundStyle(BlitzUI.tertiaryText)
-        }.buttonStyle(.plain).accessibilityLabel("Clear search").help("Clear search")
+        }.buttonStyle(.plain)
+          .accessibilityLabel(L10n.tr("Clear search", language: localization.language))
+          .help(L10n.tr("Clear search", language: localization.language))
       }
     }.padding(.horizontal, 10).frame(height: 34)
       .background(BlitzUI.controlFill, in: RoundedRectangle(cornerRadius: BlitzUI.controlRadius))

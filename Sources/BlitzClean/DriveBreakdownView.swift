@@ -2,6 +2,7 @@ import SwiftUI
 
 /// The main drive at a glance: one bar, then each group with the few units that hold its space.
 struct DriveBreakdownView: View {
+  @ObservedObject private var localization = AppLocalization.shared
   @ObservedObject var model: DriveBreakdownModel
   let worktrees: DeveloperBrowserModel
   let history: CleanupOverviewModel
@@ -61,9 +62,10 @@ struct DriveBreakdownView: View {
     .task { model.scanIfNeeded() }
     .safeAreaInset(edge: .bottom, spacing: 0) {
       if !pending.isEmpty {
-        let review = DriveConfirmation(pending)
+        let review = DriveConfirmation(pending, language: localization.language)
         BlitzConfirmation(
           title: review.title, message: review.message, confirmTitle: review.confirmTitle,
+          confirmSymbol: review.confirmSymbol,
           onConfirm: {
             model.remove(pending)
             pending = []
@@ -71,6 +73,7 @@ struct DriveBreakdownView: View {
       } else if let action = pendingAction {
         BlitzConfirmation(
           title: action.title, message: action.message, confirmTitle: action.confirmTitle,
+          confirmSymbol: action.confirmSymbol,
           onConfirm: {
             pendingAction = nil
             action.perform()
@@ -79,7 +82,7 @@ struct DriveBreakdownView: View {
         HStack(spacing: 8) {
           if model.busyID != nil {
             ProgressView().controlSize(.small)
-            Text("Deleting…").font(BlitzType.body).foregroundStyle(BlitzUI.supportingText)
+            Text(L10n.tr("Deleting…")).font(BlitzType.body).foregroundStyle(BlitzUI.supportingText)
           } else if let message = model.message {
             BlitzStatusLine(text: message.text, tone: message.tone)
           }
@@ -98,24 +101,32 @@ struct DriveBreakdownView: View {
         BlitzIconTile(symbol: "internaldrive.fill", tone: .muted, size: 36)
         Text(startupName).font(BlitzType.title).lineLimit(1).truncationMode(.middle)
         if let capacity {
-          Text("\(ByteText.full(capacity.available)) free of \(ByteText.compact(capacity.total))")
-            .font(BlitzType.callout).foregroundStyle(BlitzUI.supportingText).monospacedDigit()
+          Text(
+            L10n.format(
+              "%@ free of %@", ByteText.full(capacity.available),
+              ByteText.compact(capacity.total))
+          )
+          .font(BlitzType.callout).foregroundStyle(BlitzUI.supportingText).monospacedDigit()
           if capacity.purgeable > 1_000_000_000 {
-            Text("· \(ByteText.compact(capacity.purgeable)) more macOS can free on its own")
-              .font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
-              .help(
-                "Purgeable space: iCloud copies, snapshots and caches macOS removes when needed.")
+            Text(
+              L10n.format(
+                "· %@ more macOS can free on its own", ByteText.compact(capacity.purgeable))
+            )
+            .font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
+            .help(
+              L10n.tr(
+                "Purgeable space: iCloud copies, snapshots and caches macOS removes when needed."))
           }
         }
         Spacer()
         Group {
           if model.isScanning {
-            Button("Stop") { model.cancelScan() }.blitzButton(.quiet)
+            Button(L10n.tr("Stop")) { model.cancelScan() }.blitzButton(.quiet)
           } else {
-            Button("Scan again") { model.scan() }.blitzButton(.secondary)
+            Button(L10n.tr("Scan again")) { model.scan() }.blitzButton(.secondary)
               .disabled(model.busyID != nil)
           }
-        }.controlSize(.small).frame(width: 96, alignment: .trailing)
+        }.controlSize(.small).fixedSize().frame(minWidth: 96, alignment: .trailing)
       }
       if let capacity {
         DriveBar(
@@ -132,25 +143,33 @@ struct DriveBreakdownView: View {
           } label: {
             HStack(spacing: 6) {
               RoundedRectangle(cornerRadius: 2).fill(band.group.color).frame(width: 8, height: 8)
-              Text(band.group.title).lineLimit(1).foregroundStyle(BlitzUI.primaryText)
+              Text(L10n.tr(band.group.title)).lineLimit(1).foregroundStyle(BlitzUI.primaryText)
               Text(ByteText.compact(band.bytes)).monospacedDigit()
                 .foregroundStyle(BlitzUI.secondaryText)
             }.font(BlitzType.caption).contentShape(Rectangle())
-          }.buttonStyle(.plain).blitzPointingHand().help("Show what is in \(band.group.title)")
+          }.buttonStyle(.plain).blitzPointingHand()
+            .help(L10n.format("Show what is in %@", L10n.tr(band.group.title)))
         }
       }
       if model.isScanning {
         VStack(alignment: .leading, spacing: 8) {
-          Text("Measuring the whole drive · \(model.visited.formatted()) files checked")
-            .font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText).monospacedDigit()
-            .contentTransition(.numericText())
+          Text(
+            L10n.format(
+              "Measuring the whole drive · %@ files checked", model.visited.formatted())
+          )
+          .font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText).monospacedDigit()
+          .contentTransition(.numericText())
           BlitzProgressBar(fraction: nil, height: 3)
         }
       } else if let date = model.breakdown?.scannedAt {
-        Text("Measured \(date.formatted(.relative(presentation: .named)))")
-          .font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
+        Text(
+          L10n.format(
+            "Measured %@", L10n.relativeDate(date, language: localization.language),
+            language: localization.language)
+        )
+        .font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
       } else {
-        Text("Measuring the whole drive…").font(BlitzType.caption)
+        Text(L10n.tr("Measuring the whole drive…")).font(BlitzType.caption)
           .foregroundStyle(BlitzUI.secondaryText)
       }
     }.padding(20).frame(maxWidth: .infinity, alignment: .leading).blitzTable()
@@ -167,16 +186,18 @@ struct DriveBreakdownView: View {
           VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 7) {
               Circle().fill(band.group.color).frame(width: 7, height: 7).accessibilityHidden(true)
-              Text(band.group.title).font(.system(size: 14, weight: .semibold))
+              Text(L10n.tr(band.group.title)).font(.system(size: 14, weight: .semibold))
             }
-            Text(band.group.detail).font(BlitzType.body).foregroundStyle(BlitzUI.secondaryText)
+            Text(L10n.tr(band.group.detail)).font(BlitzType.body)
+              .foregroundStyle(BlitzUI.secondaryText)
               .lineLimit(1)
           }
           Spacer()
           Text(ByteText.full(band.bytes)).font(BlitzType.rowTitle).monospacedDigit()
         }.accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
         if band.group == .caches, deletable.count > 1 {
-          Button("Delete all") { pending = deletable }.blitzButton(.accent).controlSize(.small)
+          Button(L10n.tr("Delete all")) { pending = deletable }.blitzButton(.accent)
+            .controlSize(.small)
             .disabled(model.busyID != nil || model.isScanning)
         }
       }.padding(16).frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
@@ -225,25 +246,30 @@ struct DriveBreakdownView: View {
               .foregroundStyle(BlitzUI.secondaryText)
           }
           VStack(alignment: .leading, spacing: 3) {
-            Text(unit.title).font(BlitzType.rowTitle).lineLimit(1).truncationMode(.middle)
+            Text(unit.localizedTitle(in: localization.language)).font(BlitzType.rowTitle)
+              .lineLimit(1).truncationMode(.middle)
               .foregroundStyle(BlitzUI.primaryText)
             Text(caption(unit)).font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
               .lineLimit(2)
           }.frame(maxWidth: .infinity, alignment: .leading)
         }.contentShape(Rectangle())
       }.buttonStyle(.plain).blitzPointingHand().disabled(unit.removal == .none)
-        .help(unit.removal == .none ? "" : "Open to see the files inside and delete them")
+        .help(
+          unit.removal == .none
+            ? "" : L10n.tr("Open to see the files inside and delete them"))
       if model.busyID == unit.id { ProgressView().controlSize(.small) }
       Text((unit.partial ? "≥ " : "") + ByteText.full(unit.bytes))
         .font(BlitzType.numeric).monospacedDigit().foregroundStyle(BlitzUI.supportingText)
         .frame(minWidth: 84, alignment: .trailing)
-        .help(unit.partial ? "Some folders need Full Disk Access to be measured." : "")
-      primary(unit).frame(minWidth: 112, alignment: .trailing)
+        .help(unit.partial ? L10n.tr("Some folders need Full Disk Access to be measured.") : "")
+      primary(unit).fixedSize().frame(minWidth: 112, alignment: .trailing)
       if !unit.paths.isEmpty {
-        BlitzActionMenu(label: "Actions for \(unit.title)") {
-          Button("Show in Finder") { Finder.reveal(unit.paths[0]) }
+        BlitzActionMenu(
+          label: L10n.format("Actions for %@", unit.localizedTitle(in: localization.language))
+        ) {
+          Button(L10n.tr("Show in Finder")) { Finder.reveal(unit.paths[0]) }
           if unit.removal != .browse, DirectoryCheck.isDirectory(unit.paths[0]) {
-            Button("Browse folder") { onBrowse(unit.paths[0]) }
+            Button(L10n.tr("Browse folder")) { onBrowse(unit.paths[0]) }
           }
         }
       } else {
@@ -253,10 +279,12 @@ struct DriveBreakdownView: View {
   }
 
   private func caption(_ unit: DriveUnit) -> String {
+    let detail = unit.localizedDetail(in: localization.language)
     switch unit.id {
     case DriveCatalog.dependencies, DriveCatalog.builds:
-      "\(unit.folders.formatted()) folders · " + unit.detail
-    default: unit.detail
+      return L10n.format(
+        "%@ folders · %@", unit.folders.formatted(), detail, language: localization.language)
+    default: return detail
     }
   }
 
@@ -264,28 +292,30 @@ struct DriveBreakdownView: View {
     let busy = model.busyID != nil || model.isScanning || unit.bytes < 1_000_000
     switch unit.removal {
     case .deleteContents, .deleteFolder:
-      Button("Delete") { pending = [unit] }.blitzButton(.secondary).controlSize(.small)
+      Button(L10n.tr("Delete")) { pending = [unit] }.blitzButton(.secondary).controlSize(.small)
         .disabled(busy)
     case .emptyTrash:
-      Button("Empty Trash") { pending = [unit] }.blitzButton(.accent).controlSize(.small)
+      Button(L10n.tr("Empty Trash")) { pending = [unit] }.blitzButton(.accent).controlSize(.small)
         .disabled(busy)
     case .simulators:
-      Button("Delete devices") { pending = [unit] }.blitzButton(.secondary).controlSize(.small)
+      Button(L10n.tr("Delete devices")) { pending = [unit] }.blitzButton(.secondary)
+        .controlSize(.small)
         .disabled(busy)
     case .simulatorRuntime:
-      Button("Delete") { pending = [unit] }.blitzButton(.secondary).controlSize(.small)
+      Button(L10n.tr("Delete")) { pending = [unit] }.blitzButton(.secondary).controlSize(.small)
         .disabled(busy)
     case .uninstall:
-      Button("Move to Trash") { pending = [unit] }.blitzButton(.secondary).controlSize(.small)
+      Button(L10n.tr("Move to Trash")) { pending = [unit] }.blitzButton(.secondary)
+        .controlSize(.small)
         .disabled(busy)
     case .projects:
-      Button("Review") { onCleanup(.init(focus: .projects, path: nil)) }
+      Button(L10n.tr("Review")) { onCleanup(.init(focus: .projects, path: nil)) }
         .blitzButton(.secondary).controlSize(.small)
     case .docker:
-      Button("Review") { onCleanup(.init(focus: .docker, path: nil)) }
+      Button(L10n.tr("Review")) { onCleanup(.init(focus: .docker, path: nil)) }
         .blitzButton(.secondary).controlSize(.small)
     case .browse:
-      Button("Browse") { onBrowse(unit.paths.first ?? NSHomeDirectory()) }
+      Button(L10n.tr("Browse")) { onBrowse(unit.paths.first ?? NSHomeDirectory()) }
         .blitzButton(.quiet).controlSize(.small)
     case .reveal, .none:
       EmptyView()
@@ -298,72 +328,91 @@ struct DriveConfirmation {
   let title: String
   let message: String
   let confirmTitle: String
+  let confirmSymbol: String
 
-  init(_ units: [DriveUnit]) {
+  init(_ units: [DriveUnit], language: AppLanguage = L10n.currentLanguage) {
     let bytes = units.reduce(0) { $0 + $1.bytes }
     let size = ByteText.full(bytes)
+    confirmSymbol = "trash"
     guard units.count == 1, let unit = units.first else {
-      let list = units.map { "\($0.title) · \(ByteText.full($0.bytes))" }.joined(separator: "\n")
+      let list = units.map {
+        "\($0.localizedTitle(in: language)) · \(ByteText.full($0.bytes))"
+      }.joined(separator: "\n")
       if units.allSatisfy({ $0.removal == .deleteContents }) {
-        title = "Delete \(units.count) caches?"
+        title = L10n.format("Delete %d caches?", units.count, language: language)
         message =
-          list
-          + "\n\nUp to \(size) is permanently deleted. Apps and tools rebuild these when needed. "
-          + "Items an app has open or used recently are kept."
+          list + "\n\n"
+          + L10n.format(
+            "Up to %@ is permanently deleted. Apps and tools rebuild these when needed. Items an app has open or used recently are kept.",
+            size, language: language)
       } else {
-        title = "Delete \(units.count) items?"
+        title = L10n.format("Delete %d items?", units.count, language: language)
         message =
-          list + "\n\nUp to \(size) is permanently deleted. "
-          + "Versions Xcode no longer lists need free space about their own size to be removed."
+          list + "\n\n"
+          + L10n.format(
+            "Up to %@ is permanently deleted. Versions Xcode no longer lists need free space about their own size to be removed.",
+            size, language: language)
       }
-      confirmTitle = "Delete \(size)"
+      confirmTitle = L10n.format("Delete %@", size, language: language)
       return
     }
+    let unitTitle = unit.localizedTitle(in: language)
+    let unitDetail = unit.localizedDetail(in: language)
     let paths = unit.paths.joined(separator: "\n")
     switch unit.removal {
     case .emptyTrash:
-      title = "Empty the Trash?"
-      message = "\(size) is permanently deleted. This cannot be undone."
-      confirmTitle = "Empty Trash"
+      title = L10n.tr("Empty the Trash?", language: language)
+      message = L10n.format(
+        "%@ is permanently deleted. This cannot be undone.", size, language: language)
+      confirmTitle = L10n.tr("Empty Trash", language: language)
     case .simulators:
-      title = "Delete simulator devices?"
-      message =
-        "Every simulated device is deleted with the apps and data installed on it (up to \(size)). "
-        + "Running simulators are shut down first. Xcode creates new devices when you need them, "
-        + "and iOS versions stay installed."
-      confirmTitle = "Delete devices"
+      title = L10n.tr("Delete simulator devices?", language: language)
+      message = L10n.format(
+        "Every simulated device is deleted with the apps and data installed on it (up to %@). Running simulators are shut down first. Xcode creates new devices when you need them, and iOS versions stay installed.",
+        size, language: language)
+      confirmTitle = L10n.tr("Delete devices", language: language)
     case .simulatorRuntime:
-      title = "Delete \(unit.title)?"
-      message =
-        "\(size) is permanently deleted, with the simulated devices that use this version. "
-        + "Running ones are shut down first. Xcode downloads it again if you need it. "
-        + "Versions Xcode no longer lists need free space about their own size to be removed."
-      confirmTitle = "Delete \(size)"
+      title = L10n.format("Delete %@?", unitTitle, language: language)
+      message = L10n.format(
+        "%@ is permanently deleted, with the simulated devices that use this version. Running ones are shut down first. Xcode downloads it again if you need it. Versions Xcode no longer lists need free space about their own size to be removed.",
+        size, language: language)
+      confirmTitle = L10n.format("Delete %@", size, language: language)
     case .uninstall:
-      title = "Move \(unit.title) to Trash?"
+      title = L10n.format("Move %@ to Trash?", unitTitle, language: language)
       message =
-        "\(paths)\n\nThe app goes to the Trash; empty it to free \(size). Its settings stay in App data."
-      confirmTitle = "Move to Trash"
+        paths + "\n\n"
+        + L10n.format(
+          "The app goes to the Trash; empty it to free %@. Its settings stay in App data.", size,
+          language: language)
+      confirmTitle = L10n.tr("Move to Trash", language: language)
     case .deleteFolder:
-      title = "Delete leftover app data?"
+      title = L10n.tr("Delete leftover app data?", language: language)
       message =
-        "\(paths)\n\nThe app that created this is no longer installed. \(size) is permanently deleted."
-      confirmTitle = "Delete \(size)"
+        paths + "\n\n"
+        + L10n.format(
+          "The app that created this is no longer installed. %@ is permanently deleted.", size,
+          language: language)
+      confirmTitle = L10n.format("Delete %@", size, language: language)
     default:
       let age =
         unit.minimumAge >= 86_400
-        ? " or used in the last day"
+        ? L10n.tr(" or used in the last day", language: language)
         : unit.minimumAge >= 6 * 3_600
-          ? " or used in the last 6 hours" : unit.minimumAge > 0 ? " or used in the last hour" : ""
-      title = "Delete \(unit.title)?"
+          ? L10n.tr(" or used in the last 6 hours", language: language)
+          : unit.minimumAge > 0 ? L10n.tr(" or used in the last hour", language: language) : ""
+      title = L10n.format("Delete %@?", unitTitle, language: language)
       message =
-        "\(paths)\n\nUp to \(size) is permanently deleted. \(unit.detail). Items an app has open\(age) are kept."
-      confirmTitle = "Delete \(size)"
+        paths + "\n\n"
+        + L10n.format(
+          "Up to %@ is permanently deleted. %@. Items an app has open%@ are kept.", size,
+          unitDetail, age, language: language)
+      confirmTitle = L10n.format("Delete %@", size, language: language)
     }
   }
 }
 
 private struct DriveBar: View {
+  @ObservedObject private var localization = AppLocalization.shared
   let bands: [(group: DriveGroup, bytes: UInt64)]
   let total: UInt64
   let onSelect: (DriveGroup) -> Void
@@ -385,7 +434,9 @@ private struct DriveBar: View {
             .contentShape(Rectangle())
             .onHover { hovered = $0 ? band.group : (hovered == band.group ? nil : hovered) }
             .onTapGesture { onSelect(band.group) }
-            .help("\(band.group.title) · \(ByteText.full(band.bytes)) · click to see it")
+            .help(
+              L10n.format(
+                "%@ · %@ · click to see it", L10n.tr(band.group.title), ByteText.full(band.bytes)))
         }
         Spacer(minLength: 0)
       }.frame(maxWidth: .infinity, alignment: .leading)
@@ -396,7 +447,8 @@ private struct DriveBar: View {
       .onAppear { withAnimation(.spring(response: 0.8, dampingFraction: 0.86)) { grown = true } }
       .accessibilityElement(children: .ignore)
       .accessibilityLabel(
-        bands.map { "\($0.group.title) \(ByteText.compact($0.bytes))" }.joined(separator: ", "))
+        bands.map { "\(L10n.tr($0.group.title)) \(ByteText.compact($0.bytes))" }
+          .joined(separator: ", "))
   }
 
   private func fraction(_ bytes: UInt64) -> Double {

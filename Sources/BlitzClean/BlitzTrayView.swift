@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 
 struct BlitzTrayView: View {
+  @ObservedObject private var localization = AppLocalization.shared
   @ObservedObject var monitor: SystemMonitor
   @ObservedObject var memory: MemoryRescueModel
   @ObservedObject var recovery: AppRecoveryModel
@@ -37,6 +38,7 @@ struct BlitzTrayView: View {
     }
     .frame(width: 340)
     .background(BlitzUI.canvasBackground)
+    .environment(\.locale, localization.language.locale)
     .blitzTheme().blitzDropdownHost()
   }
 
@@ -54,17 +56,18 @@ struct BlitzTrayView: View {
       }
       Spacer()
       if updates.version != nil {
-        Button(updates.actionTitle) { updates.check() }
+        Button(updates.localizedActionTitle(in: localization.language)) { updates.check() }
           .blitzButton(.secondary).controlSize(.small).fixedSize()
-          .help(updates.detail)
+          .help(updates.localizedDetail(in: localization.language))
       }
-      BlitzActionMenu(label: "BlitzClean settings", symbol: "gearshape") {
-        Button("Settings…") { open(.settings) }
+      BlitzActionMenu(label: L10n.tr("BlitzClean settings"), symbol: "gearshape") {
+        Button(L10n.tr("Settings…")) { open(.settings) }
         if updates.version == nil {
-          Button("Check for updates…") { updates.check() }.disabled(!updates.canCheck)
+          Button(L10n.tr("Check for updates…")) { updates.check() }.disabled(!updates.canCheck)
         }
         Divider()
-        Text("More from BlitzReels").font(BlitzType.caption).foregroundStyle(BlitzUI.tertiaryText)
+        Text(L10n.tr("More from BlitzReels")).font(BlitzType.caption)
+          .foregroundStyle(BlitzUI.tertiaryText)
           .padding(.horizontal, 10).padding(.top, 4)
         ForEach(AppBrand.family) { app in
           Button {
@@ -79,7 +82,7 @@ struct BlitzTrayView: View {
           }
         }
         Divider()
-        Button("Stop monitoring and quit") { AppLifetime.stopMonitoringAndQuit() }
+        Button(L10n.tr("Stop monitoring and quit")) { AppLifetime.stopMonitoringAndQuit() }
       }
     }.padding(.leading, 14).padding(.trailing, 8).padding(.vertical, 10)
   }
@@ -89,17 +92,18 @@ struct BlitzTrayView: View {
   /// The header names the worst thing in a few words, so the tray answers "is my Mac fine?" first.
   private var headerStatus: (text: String, tone: BlitzStatusTone) {
     let capacity = memory.capacity
-    if capacity.risk > .normal { return (capacity.title, capacity.risk.tone) }
+    if capacity.risk > .normal { return (L10n.tr(capacity.title), capacity.risk.tone) }
     if recovery.attentionCount > 0 {
       return (
         recovery.attentionCount == 1
-          ? "1 app not responding" : "\(recovery.attentionCount) apps not responding", .warning
+          ? L10n.tr("1 app not responding")
+          : L10n.format("%d apps not responding", recovery.attentionCount), .warning
       )
     }
     if let worst = vitals.first(where: { $0.tone == .critical || $0.tone == .warning }) {
-      return ("\(worst.title) needs a look", worst.tone)
+      return (L10n.format("%@ needs a look", L10n.tr(worst.title)), worst.tone)
     }
-    return ("All good", .good)
+    return (L10n.tr("All good"), .good)
   }
 
   // MARK: Gauges
@@ -117,24 +121,36 @@ struct BlitzTrayView: View {
                 .animation(.snappy, value: vital.load)
             }
             VStack(spacing: 1) {
-              Text(vital.title).font(BlitzType.captionEmphasis)
+              Text(L10n.tr(vital.title)).font(BlitzType.captionEmphasis)
                 .foregroundStyle(BlitzUI.primaryText)
-              Text(
-                vital.page == .cpu
-                  ? "\(ProcessInfo.processInfo.activeProcessorCount) cores" : vital.compactValue
-              )
-              .font(BlitzType.caption).monospacedDigit().lineLimit(1)
-              .foregroundStyle(vital.alertColor ?? BlitzUI.secondaryText)
-              .contentTransition(.numericText())
+              Text(gaugeSubtitle(for: vital))
+                .font(BlitzType.caption).monospacedDigit().lineLimit(1)
+                .foregroundStyle(vital.alertColor ?? BlitzUI.secondaryText)
+                .contentTransition(.numericText())
             }
           }
           .frame(maxWidth: .infinity).padding(.vertical, 12).contentShape(Rectangle())
         }
         .buttonStyle(BlitzRowButtonStyle(radius: 10))
-        .help("Open \(vital.title)")
-        .accessibilityLabel("\(vital.title), \(vital.value)")
+        .help(L10n.format("Open %@", L10n.tr(vital.title)))
+        .accessibilityLabel("\(L10n.tr(vital.title)), \(gaugeSubtitle(for: vital))")
       }
     }.padding(4).blitzCard(padding: 0)
+  }
+
+  private func gaugeSubtitle(for vital: MacVital) -> String {
+    switch vital.page {
+    case .cpu:
+      L10n.format("%d cores", ProcessInfo.processInfo.activeProcessorCount)
+    case .memory:
+      memoryDisplay.localizedMenuValue(snapshot)
+    case .storage:
+      snapshot.diskTotal > 0
+        ? L10n.format("%@ free", ByteText.compact(snapshot.diskAvailable))
+        : "—"
+    default:
+      vital.compactValue
+    }
   }
 
   // MARK: Attention
@@ -155,11 +171,12 @@ struct BlitzTrayView: View {
                 symbol: capacity.limit == .disk ? "internaldrive.fill" : "memorychip.fill",
                 tone: capacity.risk.tone, size: 28)
               VStack(alignment: .leading, spacing: 2) {
-                Text(capacity.title).font(BlitzType.rowTitle).foregroundStyle(BlitzUI.primaryText)
+                Text(L10n.tr(capacity.title)).font(BlitzType.rowTitle)
+                  .foregroundStyle(BlitzUI.primaryText)
                 Text(
                   capacity.limit == .disk
-                    ? "Free up space before large downloads or builds."
-                    : "Quit what you are not using before starting new work."
+                    ? L10n.tr("Free up space before large downloads or builds.")
+                    : L10n.tr("Quit what you are not using before starting new work.")
                 )
                 .font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
@@ -172,7 +189,7 @@ struct BlitzTrayView: View {
           .buttonStyle(BlitzRowButtonStyle(radius: 12))
           .help(capacity.reviewTitle)
         } else {
-          BlitzGroupLabel(title: "Suggested").padding(.horizontal, 12).padding(.top, 12)
+          BlitzGroupLabel(title: L10n.tr("Suggested")).padding(.horizontal, 12).padding(.top, 12)
         }
         if let fix {
           if capacity.risk > .normal { BlitzRowDivider(leading: 12) }
@@ -201,8 +218,9 @@ struct BlitzTrayView: View {
         && processes.activity.busy(.init(id: $0.id, now: .now)) >= ConsumerActivity.runawayAfter
     }).max(by: { $0.cpuPercent < $1.cpuPercent }) {
       return Fix(
-        title: busy.name, detail: "Using \(CPUText.cores(busy.cpuPercent)) for a while",
-        symbol: "cpu.fill", actionTitle: "Pause",
+        title: busy.name,
+        detail: L10n.format("Using %@ for a while", CPUText.cores(busy.cpuPercent)),
+        symbol: "cpu.fill", actionTitle: L10n.tr("Pause"),
         actionSymbol: "pause.fill",
         perform: { processes.signal(.init(consumer: busy, signal: .pause)) })
     }
@@ -220,16 +238,19 @@ struct BlitzTrayView: View {
       return Fix(
         title: target.name,
         detail: idleFor >= ConsumerActivity.idleAfter
-          ? "Idle \(ResourceLeadersSection.duration(idleFor)) · frees \(ByteText.compact(target.memoryBytes))"
-          : "Frees \(ByteText.compact(target.memoryBytes)) of memory",
-        symbol: "memorychip.fill", actionTitle: stopTitle,
-        actionSymbol: stopTitle == "Quit" ? "xmark" : "stop.fill",
+          ? L10n.format(
+            "Idle %@ · frees %@", ResourceLeadersSection.duration(idleFor),
+            ByteText.compact(target.memoryBytes))
+          : L10n.format("Frees %@ of memory", ByteText.compact(target.memoryBytes)),
+        symbol: "memorychip.fill", actionTitle: L10n.tr(stopTitle),
+        actionSymbol: target.kind == .app ? "xmark" : "stop.fill",
         perform: { commands.stop(target) })
     }
     if memory.capacity.limit == .disk, memory.capacity.risk > .normal {
       return Fix(
-        title: "Disk almost full", detail: "See what you can free on Overview",
-        symbol: "internaldrive.fill", actionTitle: "Free up space",
+        title: L10n.tr("Disk almost full"),
+        detail: L10n.tr("See what you can free on Overview"),
+        symbol: "internaldrive.fill", actionTitle: L10n.tr("Free up space"),
         actionSymbol: "sparkles", perform: { open(.overview) })
     }
     return nil
@@ -256,7 +277,7 @@ struct BlitzTrayView: View {
     let top = Array(processes.consumers.filter { $0.kind != .system }.prefix(3))
     if !top.isEmpty {
       VStack(alignment: .leading, spacing: 8) {
-        BlitzGroupLabel(title: "Using the most memory").padding(.leading, 4)
+        BlitzGroupLabel(title: L10n.tr("Using most memory")).padding(.leading, 4)
         VStack(spacing: 0) {
           ForEach(top) { consumer in
             TrayConsumerRow(
@@ -278,14 +299,14 @@ struct BlitzTrayView: View {
       } label: {
         Image(systemName: "lifepreserver").font(.system(size: 14, weight: .medium))
           .frame(width: 20)
-      }.blitzButton(.secondary).help("Emergency controls · ⌃⌥⌘R")
-        .accessibilityLabel("Emergency controls")
+      }.blitzButton(.secondary).help("\(L10n.tr("Emergency controls")) · ⌃⌥⌘R")
+        .accessibilityLabel(L10n.tr("Emergency controls"))
       if recovery.attentionCount > 0 {
         Button {
           open(.recovery)
         } label: {
           HStack(spacing: 6) {
-            Text("Revive apps")
+            Text(L10n.tr("Revive apps"))
             BlitzCountBadge(
               count: recovery.attentionCount,
               label: "\(recovery.attentionCount) apps need attention")
@@ -295,7 +316,7 @@ struct BlitzTrayView: View {
       Button {
         open(.overview)
       } label: {
-        Text("Open BlitzClean").frame(maxWidth: .infinity)
+        Text(L10n.tr("Open BlitzClean")).frame(maxWidth: .infinity)
       }.blitzButton(fix == nil ? .accent : .secondary)
     }.controlSize(.regular).padding(12)
   }
@@ -339,9 +360,9 @@ private struct TrayConsumerRow: View {
               tone: .muted, height: 3)
           }
         }.contentShape(Rectangle())
-      }.buttonStyle(.plain).help("Open Memory")
+      }.buttonStyle(.plain).help(L10n.format("Open %@", L10n.tr("Memory")))
       if hovered, commands.canStop(consumer) {
-        Button(commands.stopTitle(consumer)) { commands.stop(consumer) }
+        Button(L10n.tr(commands.stopTitle(consumer))) { commands.stop(consumer) }
           .blitzButton(.secondary).controlSize(.mini)
           .disabled(commands.isBusy(consumer))
       }
@@ -353,6 +374,7 @@ private struct TrayConsumerRow: View {
 }
 
 struct BlitzSettingsView: View {
+  @ObservedObject private var localization = AppLocalization.shared
   @ObservedObject var memory: MemoryRescueModel
   @ObservedObject var launchAtLogin: LaunchAtLoginController
   @ObservedObject var storage: StorageBreakdownModel
@@ -361,10 +383,29 @@ struct BlitzSettingsView: View {
   @ObservedObject var updates: AppUpdateController
   @State private var roots = DeveloperLocations.additionalProjectRoots
 
+  private var languageSection: some View {
+    let detected = AppLanguage.detect()
+    return VStack(alignment: .leading, spacing: 12) {
+      Text(L10n.tr("Language")).font(BlitzType.section)
+      BlitzSegmentedPicker(
+        title: L10n.tr("Language"),
+        options: AppLanguagePreference.allCases,
+        selection: $localization.preference,
+        label: { $0.displayTitle(in: localization.language) }
+      ).frame(maxWidth: 380)
+      Text(
+        L10n.format(
+          "Detected system language: %@. Changes apply immediately.",
+          detected.nativeName)
+      )
+      .font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
+    }.blitzCard(padding: 16)
+  }
+
   private var familySection: some View {
     VStack(alignment: .leading, spacing: 12) {
       HStack(alignment: .center, spacing: 8) {
-        Text("Our other apps").font(BlitzType.section)
+        Text(L10n.tr("Our other apps")).font(BlitzType.section)
         Spacer()
         if let wordmark = AppBrand.makerWordmark {
           Image(nsImage: wordmark).resizable().scaledToFit().frame(height: 13)
@@ -379,10 +420,12 @@ struct BlitzSettingsView: View {
       }.padding(4).blitzTable()
       HStack(spacing: 6) {
         Text(
-          "BlitzClean \(AppBrand.version) by BlitzReels. Open source under MIT; your data stays on your Mac."
+          L10n.format(
+            "BlitzClean %@ by BlitzReels. Open source under MIT. Monitoring and cleanup stay on your Mac; optional AI diagnosis sends your question and a sanitized summary to your chosen provider.",
+            AppBrand.version)
         )
         .font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
-        Link("Source code", destination: AppBrand.repositoryURL).buttonStyle(.plain)
+        Link(L10n.tr("Source code"), destination: AppBrand.repositoryURL).buttonStyle(.plain)
           .font(BlitzType.caption).underline().foregroundStyle(BlitzUI.supportingText)
           .blitzPointingHand()
       }
@@ -393,8 +436,9 @@ struct BlitzSettingsView: View {
     VStack(alignment: .leading, spacing: 12) {
       HStack(alignment: .center, spacing: 16) {
         VStack(alignment: .leading, spacing: 4) {
-          Text("Updates").font(BlitzType.section)
-          Text(updates.detail).font(BlitzType.body).foregroundStyle(BlitzUI.secondaryText)
+          Text(L10n.tr("Updates")).font(BlitzType.section)
+          Text(updates.localizedDetail(in: localization.language)).font(BlitzType.body)
+            .foregroundStyle(BlitzUI.secondaryText)
             .fixedSize(horizontal: false, vertical: true)
         }
         Spacer()
@@ -402,14 +446,14 @@ struct BlitzSettingsView: View {
           if updates.status == .checking || updates.isWaitingForUpdater {
             ProgressView().controlSize(.small)
           }
-          Button(updates.actionTitle) { updates.check() }
+          Button(updates.localizedActionTitle(in: localization.language)) { updates.check() }
             .blitzButton(updates.version == nil ? .secondary : .accent).controlSize(.small)
             .disabled(!updates.canCheck)
         }
       }
       if updates.isAvailable {
         Toggle(
-          "Check for updates automatically",
+          L10n.tr("Check for updates automatically"),
           isOn: Binding(get: { updates.automaticChecks }, set: { updates.setAutomaticChecks($0) }))
       }
     }.blitzCard(padding: 16)
@@ -419,18 +463,18 @@ struct BlitzSettingsView: View {
     VStack(alignment: .leading, spacing: 12) {
       HStack {
         VStack(alignment: .leading, spacing: 4) {
-          Text("Project folders").font(BlitzType.section)
-          Text("Home folders are always scanned. Add projects that live elsewhere.")
+          Text(L10n.tr("Project folders")).font(BlitzType.section)
+          Text(L10n.tr("Home folders are always scanned. Add projects that live elsewhere."))
             .font(BlitzType.body).foregroundStyle(BlitzUI.secondaryText)
         }
         Spacer()
-        Button("Add folder…") { addRoot() }.blitzButton(.secondary).controlSize(.small)
+        Button(L10n.tr("Add folder…")) { addRoot() }.blitzButton(.secondary).controlSize(.small)
       }
       ForEach(roots, id: \.self) { root in
         HStack {
           Text(root).font(BlitzType.body).lineLimit(1).truncationMode(.middle).help(root)
           Spacer()
-          Button("Remove") { setRoots(roots.filter { $0 != root }) }
+          Button(L10n.tr("Remove")) { setRoots(roots.filter { $0 != root }) }
             .blitzButton(.quiet).controlSize(.small)
         }
       }
@@ -452,16 +496,19 @@ struct BlitzSettingsView: View {
     ScrollView {
       VStack(alignment: .leading, spacing: 20) {
         PermissionSetupSection(memory: memory, recovery: recovery, permissions: permissions)
+        languageSection
         VStack(alignment: .leading, spacing: 16) {
-          Text("Show in menu bar").font(BlitzType.section)
+          Text(L10n.tr("Show in menu bar")).font(BlitzType.section)
           MenuBarDisplayControls()
           Text(
-            "Closing the window or pressing ⌘Q keeps monitoring. To exit, choose Stop monitoring and quit from the menu bar’s gear menu."
+            L10n.tr(
+              "Closing the window or pressing ⌘Q keeps monitoring. To exit, choose Stop monitoring and quit from the menu bar’s gear menu."
+            )
           )
           .font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
         }.blitzCard(padding: 16)
         Toggle(
-          "Launch at login",
+          L10n.tr("Launch at login"),
           isOn: Binding(get: { launchAtLogin.enabled }, set: { launchAtLogin.setEnabled($0) })
         )
         .blitzCard(padding: 16)

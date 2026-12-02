@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Memory, CPU and disk at a glance above the problem cards; each tile opens its page.
 struct OverviewVitals: View {
+  @ObservedObject private var localization = AppLocalization.shared
   @ObservedObject var monitor: SystemMonitor
   @ObservedObject var memory: MemoryRescueModel
   @ObservedObject var navigation: CleanNavigation
@@ -21,14 +22,14 @@ struct OverviewVitals: View {
     var result = [
       Vital(
         page: .memory, fraction: snapshot.ramUsedRatio, tone: memory.pressure.tone,
-        caption: "\(ByteText.compact(snapshot.ramAvailable)) free",
+        caption: L10n.format("%@ free", ByteText.compact(snapshot.ramAvailable)),
         trend: recent.map(\.memory))
     ]
     if let cpu = snapshot.cpuUsage {
       result.append(
         .init(
           page: .cpu, fraction: cpu, tone: MenuBarTones.cpu(cpu),
-          caption: "\(ProcessInfo.processInfo.activeProcessorCount) cores",
+          caption: L10n.format("%d cores", ProcessInfo.processInfo.activeProcessorCount),
           trend: recent.compactMap(\.cpu)))
     }
     if snapshot.diskTotal > 0 {
@@ -36,8 +37,9 @@ struct OverviewVitals: View {
         .init(
           page: .storage, fraction: snapshot.diskUsedRatio,
           tone: MenuBarTones.disk(snapshot),
-          caption: "\(ByteText.compact(snapshot.diskAvailable)) free of "
-            + ByteText.compact(snapshot.diskTotal), trend: nil))
+          caption: L10n.format(
+            "%@ free of %@", ByteText.compact(snapshot.diskAvailable),
+            ByteText.compact(snapshot.diskTotal)), trend: nil))
     }
     return result
   }
@@ -52,7 +54,7 @@ struct OverviewVitals: View {
           tile(vital)
         }
         .buttonStyle(BlitzCardButtonStyle())
-        .help("Open \(vital.page.rawValue)")
+        .help(L10n.format("Open %@", vital.page.localizedTitle))
       }
     }
   }
@@ -66,7 +68,7 @@ struct OverviewVitals: View {
       }
       VStack(alignment: .leading, spacing: 6) {
         VStack(alignment: .leading, spacing: 1) {
-          Text(vital.page == .storage ? "Startup disk" : vital.page.rawValue).font(
+          Text(vital.page == .storage ? L10n.tr("Startup disk") : vital.page.localizedTitle).font(
             BlitzType.rowTitle)
           Text(vital.caption).font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
             .monospacedDigit().lineLimit(1).contentTransition(.numericText())

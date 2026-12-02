@@ -47,6 +47,8 @@ enum PermissionKind: String, CaseIterable {
     case .fullDiskAccess: "Full Disk Access"
     }
   }
+
+  var localizedTitle: String { L10n.tr(title) }
 }
 
 /// Permissions the user chose not to grant; they leave Finish setup and the sidebar badge.
@@ -86,6 +88,7 @@ struct PermissionState {
 
 /// Settings onboarding: lists permissions still missing and not skipped; disappears once none remain.
 struct PermissionSetupSection: View {
+  @ObservedObject private var localization = AppLocalization.shared
   @ObservedObject var memory: MemoryRescueModel
   @ObservedObject var recovery: AppRecoveryModel
   @ObservedObject var permissions: PermissionsModel
@@ -101,8 +104,9 @@ struct PermissionSetupSection: View {
     let state = state
     if !state.pending.isEmpty {
       VStack(alignment: .leading, spacing: 10) {
-        BlitzSectionHeader(title: "Finish setup", count: nil) {
-          Text("\(3 - state.missing.count) of 3 allowed").font(BlitzType.caption).monospacedDigit()
+        BlitzSectionHeader(title: L10n.tr("Finish setup"), count: nil) {
+          Text(L10n.format("%d of 3 allowed", 3 - state.missing.count)).font(BlitzType.caption)
+            .monospacedDigit()
             .foregroundStyle(BlitzUI.secondaryText)
         }
         VStack(spacing: 0) {
@@ -123,9 +127,11 @@ struct PermissionSetupSection: View {
     let skipped = state.skippedMissing
     if !skipped.isEmpty {
       HStack(spacing: 6) {
-        Text("Not needed: \(skipped.map(\.title).joined(separator: ", ")).")
-          .font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
-        Button("Ask again") { setSkipped(state.skipped.subtracting(skipped)) }
+        Text(
+          L10n.format("Not needed: %@.", skipped.map(\.localizedTitle).joined(separator: ", "))
+        )
+        .font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
+        Button(L10n.tr("Ask again")) { setSkipped(state.skipped.subtracting(skipped)) }
           .buttonStyle(.plain).font(BlitzType.caption).underline()
           .foregroundStyle(BlitzUI.supportingText).blitzPointingHand()
       }
@@ -147,7 +153,8 @@ struct PermissionSetupSection: View {
     switch kind {
     case .notifications:
       .init(
-        kind: kind, symbol: "bell.badge", reason: "Warn you before memory or disk runs out.",
+        kind: kind, symbol: "bell.badge",
+        reason: L10n.tr("Warn you before memory or disk runs out."),
         action: {
           Task {
             await memory.configureNotifications(requestPermission: true)
@@ -156,12 +163,15 @@ struct PermissionSetupSection: View {
         })
     case .accessibility:
       .init(
-        kind: kind, symbol: "hand.raised", reason: "Detect frozen app windows on Revive apps.",
+        kind: kind, symbol: "hand.raised",
+        reason: L10n.tr("Detect frozen app windows on Revive apps."),
         action: { recovery.openAccessibilitySettings() })
     case .fullDiskAccess:
       .init(
         kind: kind, symbol: "internaldrive",
-        reason: "Measure protected folders such as Mail, Safari and other users' data.",
+        reason: L10n.tr(
+          "Measure protected folders such as Mail, Safari and other users' data."
+        ),
         action: { SystemSettingsPane.fullDiskAccess.open() })
     }
   }
@@ -171,14 +181,14 @@ struct PermissionSetupSection: View {
       Image(systemName: row.symbol).font(.system(size: 14))
         .foregroundStyle(BlitzUI.secondaryText).frame(width: 28)
       VStack(alignment: .leading, spacing: 2) {
-        Text(row.kind.title).font(BlitzType.rowTitle)
+        Text(row.kind.localizedTitle).font(BlitzType.rowTitle)
         Text(row.reason).font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
       }
       Spacer(minLength: 12)
-      Button("Not needed") { setSkipped(state.skipped.union([row.kind])) }
+      Button(L10n.tr("Not needed")) { setSkipped(state.skipped.union([row.kind])) }
         .blitzButton(.quiet).controlSize(.small)
-        .help("Hide this request and its badge. You can ask again later.")
-      Button("Allow…", action: row.action).blitzButton(.secondary).controlSize(.small)
+        .help(L10n.tr("Hide this request and its badge. You can ask again later."))
+      Button(L10n.tr("Allow…"), action: row.action).blitzButton(.secondary).controlSize(.small)
     }.blitzRow()
   }
 }

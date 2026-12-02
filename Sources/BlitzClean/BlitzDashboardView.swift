@@ -11,6 +11,7 @@ enum CleanPage: String, CaseIterable, Identifiable {
   case advisor = "AI Advisor"
   case settings = "Settings"
   var id: Self { self }
+  var localizedTitle: String { L10n.tr(rawValue) }
   var symbol: String {
     switch self {
     case .overview: "square.grid.2x2"
@@ -56,6 +57,8 @@ enum CleanStoragePage: String, CaseIterable {
   case drive = "Drives"
   case browse = "Browse"
   case cleanup = "Cleanup"
+
+  var localizedTitle: String { L10n.tr(rawValue) }
 
   static func restored(_ value: String?) -> Self {
     switch value {
@@ -128,6 +131,7 @@ struct DashboardServices {
 struct BlitzDashboardView: View {
   @StateObject private var audit = DashboardAuditModel()
   @StateObject private var advisor = AIAdvisorModel()
+  @ObservedObject private var localization = AppLocalization.shared
   @ObservedObject var monitor: SystemMonitor
   @ObservedObject var memory: MemoryRescueModel
   @ObservedObject var cleanup: QuickCleanModel
@@ -146,9 +150,9 @@ struct BlitzDashboardView: View {
       Rectangle().fill(BlitzUI.separator).frame(width: 1)
       VStack(spacing: 0) {
         if navigation.page != .recovery {
-          BlitzPageHeader(title: navigation.page.rawValue) {
+          BlitzPageHeader(title: navigation.page.localizedTitle) {
             if navigation.page == .overview {
-              Button("Review storage cleanup", systemImage: "internaldrive") {
+              Button(L10n.tr("Review storage cleanup"), systemImage: "internaldrive") {
                 storage.cleanupFocus = nil
                 navigation.storagePage = .cleanup
                 navigation.page = .storage
@@ -164,6 +168,8 @@ struct BlitzDashboardView: View {
         .animation(.easeOut(duration: 0.16), value: navigation.page)
         .background(BlitzUI.canvasBackground)
     }
+    .environmentObject(localization)
+    .environment(\.locale, localization.language.locale)
     .ignoresSafeArea(.container, edges: .top)
     .toolbar(removing: .sidebarToggle)
     .navigationTitle(AppBrand.name)
@@ -214,6 +220,7 @@ struct BlitzDashboardView: View {
 }
 
 private struct BlitzSidebar: View {
+  @ObservedObject private var localization = AppLocalization.shared
   @ObservedObject var navigation: CleanNavigation
   @ObservedObject var recovery: AppRecoveryModel
   @ObservedObject var memory: MemoryRescueModel
@@ -285,7 +292,7 @@ private struct BlitzSidebar: View {
           .font(.system(size: 14, weight: .regular)).frame(width: 20)
           .foregroundStyle(selected ? BlitzUI.primaryText : BlitzUI.secondaryText)
         VStack(alignment: .leading, spacing: 1) {
-          Text(page.rawValue).font(BlitzType.callout).lineLimit(1)
+          Text(page.localizedTitle).font(BlitzType.callout).lineLimit(1)
           if let insight {
             Text(insight.text).font(BlitzType.caption).monospacedDigit().lineLimit(1)
               .foregroundStyle(BlitzUI.tertiaryText)
@@ -313,9 +320,9 @@ private struct BlitzSidebar: View {
     .accessibilityAddTraits(selected ? .isSelected : [])
     if let shortcut {
       button.keyboardShortcut(KeyEquivalent(Character("\(shortcut)")), modifiers: .command)
-        .help("\(page.rawValue) · ⌘\(shortcut)")
+        .help("\(page.localizedTitle) · ⌘\(shortcut)")
     } else {
-      button.help(page.rawValue)
+      button.help(page.localizedTitle)
     }
   }
 }

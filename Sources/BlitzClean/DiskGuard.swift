@@ -83,6 +83,31 @@ struct DiskAssessment: Sendable {
     }
     return parts.joined(separator: " · ")
   }
+
+  func localizedDetail(in language: AppLanguage = L10n.currentLanguage) -> String {
+    var parts = [
+      L10n.format("%@ free", ByteText.full(sample.available), language: language),
+      L10n.format("target %@", DiskSpacePolicy.reserveLabel, language: language),
+    ]
+    if elapsed >= 60 && lostBytes > 0 {
+      parts.append(
+        L10n.format(
+          "down %@ in %dm", ByteText.compact(lostBytes), Int(elapsed / 60), language: language))
+    }
+    if swapGrowth >= 512 * 1_024 * 1_024 {
+      parts.append(
+        L10n.format("swap grew %@", ByteText.compact(swapGrowth), language: language))
+    }
+    if let minutesToReserve {
+      let reserve =
+        sample.available > DiskSpacePolicy.reserveBytes ? DiskSpacePolicy.reserveLabel : "10 GiB"
+      parts.append(
+        L10n.format(
+          "%@ reserve in ~%dm at this rate", reserve, max(1, Int(minutesToReserve)),
+          language: language))
+    }
+    return parts.joined(separator: " · ")
+  }
 }
 
 struct DiskRiskEvaluator {

@@ -3,14 +3,15 @@ import SwiftUI
 /// Builds the brake paused, each with Resume and Stop. Pausing keeps a build's memory, so once memory
 /// stays short for two minutes Stop becomes the main action: it is the only one that frees the memory.
 struct PausedBuildsSection: View {
+  @ObservedObject private var localization = AppLocalization.shared
   @ObservedObject var processes: DevProcessModel
 
   var body: some View {
     let entries = processes.brakePaused.sorted { $0.process.footprint > $1.process.footprint }
     if !entries.isEmpty {
       VStack(alignment: .leading, spacing: 10) {
-        BlitzSectionHeader(title: "Paused to protect memory", count: entries.count) {
-          Text("Paused builds keep their memory").font(BlitzType.caption)
+        BlitzSectionHeader(title: L10n.tr("Paused to protect memory"), count: entries.count) {
+          Text(L10n.tr("Paused builds keep their memory")).font(BlitzType.caption)
             .foregroundStyle(BlitzUI.tertiaryText)
         }
         VStack(spacing: 0) {
@@ -36,12 +37,15 @@ struct PausedBuildsSection: View {
       VStack(alignment: .leading, spacing: 2) {
         HStack(spacing: 8) {
           Text(entry.process.label).font(BlitzType.rowTitle).lineLimit(1)
-          BlitzStatusBadge(title: "Paused", tone: .warning)
+          BlitzStatusBadge(title: L10n.tr("Paused"), tone: .warning)
         }
         Text(
           stuck
-            ? "Paused \(minutes) min · memory is still short, so it can't resume. Stop frees its memory."
-            : "Paused \(minutes) min · resumes on its own when memory recovers"
+            ? L10n.format(
+              "Paused %d min · memory is still short, so it can't resume. Stop frees its memory.",
+              minutes)
+            : L10n.format(
+              "Paused %d min · resumes on its own when memory recovers", minutes)
         ).font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText).lineLimit(1)
       }.frame(maxWidth: .infinity, alignment: .leading)
       BlitzTrailingValue(value: ByteText.compact(entry.process.footprint), detail: nil)
@@ -50,9 +54,10 @@ struct PausedBuildsSection: View {
         processes.releaseBrake(.init(entry: entry, stop: stuck))
       } label: {
         BlitzActionLabel(title: stuck ? "Stop" : "Resume")
-      }.blitzButton(.secondary).controlSize(.small).frame(width: 96, alignment: .trailing)
-      BlitzActionMenu(label: "More actions for \(entry.process.label)") {
-        Button(stuck ? "Resume" : "Stop") {
+      }.blitzButton(.secondary).controlSize(.small).fixedSize()
+        .frame(minWidth: 96, alignment: .trailing)
+      BlitzActionMenu(label: L10n.format("More actions for %@", entry.process.label)) {
+        Button(stuck ? L10n.tr("Resume") : L10n.tr("Stop")) {
           processes.releaseBrake(.init(entry: entry, stop: !stuck))
         }
       }

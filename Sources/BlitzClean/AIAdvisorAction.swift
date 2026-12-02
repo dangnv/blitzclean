@@ -13,7 +13,7 @@ struct AIAdvisorAction: Identifiable, Equatable, Sendable {
     case excludeSpotlightCaches = "exclude_spotlight_caches"
     case turnOffLaunchAgent = "turn_off_launch_agent"
 
-    var buttonTitle: String {
+    var canonicalButtonTitle: String {
       switch self {
       case .quitApp: "Quit App"
       case .smartRestart: "Smart Restart"
@@ -25,6 +25,8 @@ struct AIAdvisorAction: Identifiable, Equatable, Sendable {
       case .turnOffLaunchAgent: "Turn Off Agent"
       }
     }
+
+    var buttonTitle: String { L10n.tr(canonicalButtonTitle) }
 
     var symbol: String {
       switch self {
@@ -45,7 +47,7 @@ struct AIAdvisorAction: Identifiable, Equatable, Sendable {
     case caution
     case critical
 
-    var label: String { rawValue.uppercased() }
+    var label: String { L10n.tr(rawValue.uppercased()) }
 
     var tone: BlitzStatusTone {
       switch self {
@@ -65,15 +67,15 @@ struct AIAdvisorAction: Identifiable, Equatable, Sendable {
 
   var title: String {
     switch kind {
-    case .shutdownSimulators: "Shut down booted iOS Simulators"
-    case .excludeSpotlightCaches: "Exclude dev caches from Spotlight"
+    case .shutdownSimulators: L10n.tr("Shut down booted iOS Simulators")
+    case .excludeSpotlightCaches: L10n.tr("Exclude dev caches from Spotlight")
     case .stopLeftover:
-      pid.map { "Stop \(target) (PID \($0))" } ?? "Stop \(target)"
-    case .quitApp: "Quit \(target)"
-    case .smartRestart: "Smart Restart \(target)"
-    case .stopThread: "Stop AI session: \(target)"
-    case .stopVM: "Stop Multipass VM: \(target)"
-    case .turnOffLaunchAgent: "Turn off LaunchAgent: \(target)"
+      pid.map { L10n.format("Stop %@ (PID %d)", target, $0) } ?? L10n.format("Stop %@", target)
+    case .quitApp: L10n.format("Quit %@", target)
+    case .smartRestart: L10n.format("Smart Restart %@", target)
+    case .stopThread: L10n.format("Stop AI session: %@", target)
+    case .stopVM: L10n.format("Stop Multipass VM: %@", target)
+    case .turnOffLaunchAgent: L10n.format("Turn off LaunchAgent: %@", target)
     }
   }
 }

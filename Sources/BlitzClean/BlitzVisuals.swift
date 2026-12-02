@@ -99,27 +99,34 @@ extension View {
 
 /// A button label with the glyph that matches its verb, so every action reads at a glance.
 struct BlitzActionLabel: View {
+  @ObservedObject private var localization = AppLocalization.shared
   let title: String
+  var symbol: String? = nil
 
   var body: some View {
-    if let symbol = Self.symbol(title) {
-      Label(title, systemImage: symbol)
+    let display = L10n.tr(title, language: localization.language)
+    if let resolved = symbol ?? Self.symbol(title) {
+      Label(display, systemImage: resolved)
     } else {
-      Text(title)
+      Text(display)
     }
   }
 
-  static func symbol(_ title: String) -> String? {
+  /// Resolves an SF Symbol from the canonical English action key (locale-independent).
+  nonisolated static func symbol(_ title: String) -> String? {
     switch title.split(separator: " ").first.map(String.init) ?? "" {
     case "Delete", "Empty", "Remove": "trash"
     case "Stop": "stop.fill"
-    case "Quit", "Close": "xmark"
+    case "Quit", "Close", "Force": "xmark"
     case "Pause": "pause.fill"
     case "Resume": "play.fill"
     case "Review", "See", "Open": "arrow.right"
     case "Revive": "waveform.path.ecg"
-    case "Free": "sparkles"
+    case "Free", "Diagnose", "Diagnosing…": "sparkles"
     case "Run": "tortoise.fill"
+    case "Restart", "Smart": "arrow.clockwise"
+    case "Turn": "power"
+    case "Exclude": "magnifyingglass.circle"
     default: nil
     }
   }

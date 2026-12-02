@@ -8,6 +8,7 @@ enum AIAdvisorProvider: String, CaseIterable, Identifiable, Codable, Sendable {
   case gemini = "Gemini API"
 
   var id: Self { self }
+  var localizedTitle: String { L10n.tr(rawValue) }
 
   var defaultBaseURL: String {
     switch self {

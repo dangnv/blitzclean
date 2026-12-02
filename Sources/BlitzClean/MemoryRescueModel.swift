@@ -26,6 +26,20 @@ enum MemoryQuitSafety {
     if current.isActive { return "This app is currently in use" }
     return nil
   }
+
+  static func localizedRefusal(_ input: Input, language: AppLanguage) -> String? {
+    guard let reason = refusal(input) else { return nil }
+    let systemAndBrand = "macOS system apps and \(AppBrand.name) stay open"
+    if reason == systemAndBrand {
+      return L10n.format(
+        "macOS system apps and %@ stay open", AppBrand.name, language: language)
+    }
+    let staysDuringRescue = "\(AppBrand.name) stays running during rescue"
+    if reason == staysDuringRescue {
+      return L10n.format("%@ stays running during rescue", AppBrand.name, language: language)
+    }
+    return L10n.tr(reason, language: language)
+  }
 }
 
 @MainActor
@@ -44,7 +58,13 @@ final class MemoryRescueModel: NSObject, ObservableObject {
   @Published private(set) var scannedAt: Date?
   @Published private(set) var incidents: [MemoryIncident] = []
   @Published private(set) var notificationsAllowed = false
-  @Published private(set) var notificationStatus = "Checking notification permission"
+  @Published private(set) var notificationStatusKind: MemoryNotifications.Status = .checking
+  var notificationStatus: String {
+    notificationStatusKind.localized(in: AppLocalization.shared.language)
+  }
+  func localizedNotificationStatus(in language: AppLanguage) -> String {
+    notificationStatusKind.localized(in: language)
+  }
   @Published private(set) var alertsEnabled: Bool
   @Published private(set) var diskAlertsEnabled: Bool
   @Published private(set) var diskAssessment: DiskAssessment?
@@ -219,13 +239,16 @@ final class MemoryRescueModel: NSObject, ObservableObject {
     var nextGate = alertGate
     guard nextGate.shouldSend(.init(risk: risk, date: .now)) else { return }
     let alertRisk = risk
+    let language = AppLocalization.shared.language
     let detail: String
     if let first = suggestions.first {
-      detail =
-        "AI apps stay protected. Review \(first.app.name) (\(ByteText.full(first.app.memoryBytes)) footprint). Check its work before quitting."
+      detail = L10n.format(
+        "AI apps stay protected. Review %@ (%@ footprint). Check its work before quitting.",
+        first.app.name, ByteText.full(first.app.memoryBytes), language: language)
     } else {
-      detail =
-        "AI apps stay protected. Review running apps and projects to free memory; nothing closes automatically."
+      detail = L10n.tr(
+        "AI apps stay protected. Review running apps and projects to free memory; nothing closes automatically.",
+        language: language)
     }
     isSendingAlert = true
     Task { [weak self] in
@@ -235,7 +258,7 @@ final class MemoryRescueModel: NSObject, ObservableObject {
         alertGate = nextGate
         record(.init(kind: "alert", detail: "\(alertRisk.title) · notification scheduled"))
       }
-      notificationStatus = notifications.status
+      notificationStatusKind = notifications.statusKind
       isSendingAlert = false
     }
   }
@@ -243,7 +266,7 @@ final class MemoryRescueModel: NSObject, ObservableObject {
   func configureNotifications(requestPermission: Bool) async {
     await notifications.prepare(requestPermission: requestPermission)
     notificationsAllowed = notifications.authorized
-    notificationStatus = notifications.status
+    notificationStatusKind = notifications.statusKind
     sendAlertIfNeeded()
     sendDiskAlertIfNeeded()
   }
@@ -261,7 +284,7 @@ final class MemoryRescueModel: NSObject, ObservableObject {
         diskAlertGate = nextGate
         record(.init(kind: "disk-alert", detail: assessment.detail + " · notification scheduled"))
       }
-      notificationStatus = notifications.status
+      notificationStatusKind = notifications.statusKind
       isSendingDiskAlert = false
     }
   }
@@ -280,16 +303,20 @@ final class MemoryRescueModel: NSObject, ObservableObject {
 
   func testNotification() async {
     await configureNotifications(requestPermission: true)
+    let language = AppLocalization.shared.language
     let sent = await notifications.send(
       .init(
         risk: .warning,
-        detail:
+        detail: L10n.tr(
           "Test notification. Click Review memory to open your protected apps and suggestions.",
+          language: language),
         isTest: true
       ))
     statusMessage =
       sent
-      ? "Test notification scheduled; check your macOS banners or Notification Center"
+      ? L10n.tr(
+        "Test notification scheduled; check your macOS banners or Notification Center",
+        language: language)
       : notifications.status
   }
 
@@ -323,11 +350,13 @@ final class MemoryRescueModel: NSObject, ObservableObject {
 
   func quitAndKeepClosed(_ app: MemoryApp, explicit: Bool = false) async {
     guard actionProcessID == nil else { return }
+    let activeLanguage = AppLocalization.shared.language
     let current = appProvider.descriptors().first { $0.processID == app.processID }
-    if let refusal = MemoryQuitSafety.refusal(
+    if let refusal = MemoryQuitSafety.localizedRefusal(
       .init(
         expected: app, current: current, policy: policies[app.policyKey, default: .review],
-        explicit: explicit))
+        explicit: explicit),
+      language: activeLanguage)
     {
       statusMessage = refusal
       return
@@ -335,7 +364,8 @@ final class MemoryRescueModel: NSObject, ObservableObject {
     guard let runningApp = NSRunningApplication(processIdentifier: app.processID),
       runningApp.launchDate == app.launchDate, runningApp.bundleURL == app.bundleURL
     else {
-      statusMessage = "App changed since the scan; refresh before quitting"
+      statusMessage = L10n.tr(
+        "App changed since the scan; refresh before quitting", language: activeLanguage)
       return
     }
     actionProcessID = app.id
@@ -346,19 +376,29 @@ final class MemoryRescueModel: NSObject, ObservableObject {
     let before = MemoryGuardSample.read(pressure: MemoryPressureReader().current())
     record(.init(kind: "quit-request", detail: "Requested normal quit of \(app.name)"))
     guard runningApp.terminate() else {
-      statusMessage = "\(app.name) declined the quit request; its work stays open"
-      record(.init(kind: "quit-declined", detail: statusMessage ?? "Quit declined"))
+      statusMessage = L10n.format(
+        "%@ declined the quit request; its work stays open", app.name, language: activeLanguage)
+      record(
+        .init(
+          kind: "quit-declined",
+          detail: "\(app.name) declined the quit request; its work stays open"
+        ))
       return
     }
-    statusMessage = "Waiting for \(app.name); respond to any save dialog"
+    statusMessage = L10n.format(
+      "Waiting for %@; respond to any save dialog", app.name, language: activeLanguage)
     for _ in 0..<60 {
       if runningApp.isTerminated { break }
       try? await Task.sleep(for: .milliseconds(250))
     }
     guard runningApp.isTerminated else {
-      statusMessage =
-        "\(app.name) is still open. Answer its save dialog, or use Force Quit."
-      record(.init(kind: "quit-pending", detail: statusMessage ?? "Quit pending"))
+      statusMessage = L10n.format(
+        "%@ is still open. Answer its save dialog, or use Force Quit.", app.name,
+        language: AppLocalization.shared.language)
+      record(
+        .init(
+          kind: "quit-pending",
+          detail: "\(app.name) is still open. Answer its save dialog, or use Force Quit."))
       return
     }
     try? await Task.sleep(for: .seconds(2))
@@ -366,12 +406,16 @@ final class MemoryRescueModel: NSObject, ObservableObject {
     let change = before.flatMap { before in
       sample.map { Int64(clamping: $0.available) - Int64(clamping: before.available) }
     }
-    let measured =
-      change.map {
-        " · available memory \($0 >= 0 ? "+" : "−")\(ByteText.full(UInt64(abs($0))))"
-      } ?? ""
-    statusMessage = "\(app.name) quit\(measured)"
-    record(.init(kind: "quit-completed", detail: statusMessage ?? "Quit completed"))
+    let finalLanguage = AppLocalization.shared.language
+    if let change {
+      let delta = "\(change >= 0 ? "+" : "−")\(ByteText.full(UInt64(abs(change))))"
+      statusMessage = L10n.format(
+        "%@ quit · available memory %@", app.name, delta, language: finalLanguage)
+      record(.init(kind: "quit-completed", detail: "\(app.name) quit · available memory \(delta)"))
+    } else {
+      statusMessage = L10n.format("%@ quit", app.name, language: finalLanguage)
+      record(.init(kind: "quit-completed", detail: "\(app.name) quit"))
+    }
   }
 
   func isActing(on app: MemoryApp) -> Bool { actionProcessID == app.processID }
