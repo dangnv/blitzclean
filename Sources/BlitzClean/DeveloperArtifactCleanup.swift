@@ -81,7 +81,7 @@ enum DeveloperArtifactCleanup {
         return failed(reason)
       }
       do {
-        try RemovalGate.remove(.init(path: artifact.path, expected: nil, method: .permanent))
+        try RemovalGate.remove(removalRequest(artifact.path, identity: identity))
         removed = true
       } catch { return failed("Could not remove this folder: \(error.localizedDescription)") }
     }
@@ -180,11 +180,14 @@ enum DeveloperArtifactCleanup {
     let kept: [String]
   }
 
+  static func removalRequest(_ path: String, identity: DirectoryIdentity) -> RemovalGate.Request {
+    .init(
+      path: path, expected: .init(device: identity.device, inode: identity.inode),
+      method: .permanent)
+  }
+
   private static func checkRemoval(_ path: String, identity: DirectoryIdentity) throws {
-    try RemovalGate.check(
-      .init(
-        path: path, expected: .init(device: identity.device, inode: identity.inode),
-        method: .permanent))
+    try RemovalGate.check(removalRequest(path, identity: identity))
   }
 
   static func dependencyBlocker(_ input: DependencyValidation) -> String? {

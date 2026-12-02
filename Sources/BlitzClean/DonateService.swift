@@ -37,13 +37,55 @@ struct DonateConfig: Codable, Equatable, Sendable {
     ]
 
     var validatedURL: URL? {
-      guard let parsed = URL(string: url),
+      let raw = url.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !raw.isEmpty, !raw.contains("#"),
+        !raw.unicodeScalars.contains(where: {
+          CharacterSet.whitespacesAndNewlines.contains($0)
+            || $0.value < 32 || $0.value == 127
+        }),
+        Self.matches(raw, #"(?i)^https://[^/\\?#@:]+(?:[/?#]|$)"#),
+        let parsed = URL(string: raw),
+        let parts = URLComponents(url: parsed, resolvingAgainstBaseURL: false),
         parsed.scheme?.lowercased() == "https",
-        let host = parsed.host?.lowercased(),
-        Self.allowedHosts.contains(host),
+        let host = parsed.host?.lowercased(), Self.allowedHosts.contains(host),
         parsed.user == nil, parsed.password == nil, parsed.port == nil
       else { return nil }
-      return parsed
+      var formParts = parts
+      formParts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(
+        of: "+", with: "%20")
+      let query = formParts.queryItems ?? []
+      for item in query {
+        let value = item.value ?? ""
+        if value.unicodeScalars.contains(where: { $0.value < 32 || $0.value == 127 })
+          || Self.matches(value, #"(?i)^\s*(?:[a-z][a-z0-9+.-]*:|//|\\)"#)
+          || value.contains("://")
+        {
+          return nil
+        }
+      }
+      let path = parts.percentEncodedPath
+      let nameAmount = #"[A-Za-z0-9]{1,20}(?:/[0-9]{1,7}(?:\.[0-9]{1,2})?(?:[A-Za-z]{3})?)?/?$"#
+      if host == "paypal.me" || host == "www.paypal.me" {
+        return parts.percentEncodedQuery == nil && Self.matches(path, "^/" + nameAmount)
+          ? parsed : nil
+      }
+      func value(_ key: String) -> String { query.first { $0.name == key }?.value ?? "" }
+      let button = Self.matches(value("hosted_button_id"), #"^[A-Za-z0-9]{6,40}$"#)
+      let business = Self.matches(
+        value("business"),
+        #"^(?:[A-Za-z0-9]{6,40}|[^\s@]{1,64}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)$"#)
+      let allowed =
+        (Self.matches(path, #"^/donate/?$"#) && (button || business))
+        || Self.matches(path, "^/paypalme/" + nameAmount)
+        || Self.matches(path, #"^/ncp/payment/[A-Za-z0-9]{6,40}/?$"#)
+        || (Self.matches(path, #"^/cgi-bin/webscr/?$"#)
+          && ((value("cmd") == "_donations" && business)
+            || (value("cmd") == "_s-xclick" && button)))
+      return allowed ? parsed : nil
+    }
+
+    private static func matches(_ value: String, _ pattern: String) -> Bool {
+      value.range(of: pattern, options: .regularExpression) != nil
     }
 
     var isUsable: Bool { validatedURL != nil }

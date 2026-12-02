@@ -61,7 +61,9 @@ struct AIAdvisorConfig: Equatable, Sendable {
   var cliTool: AIAdvisorCLITool
   var baseURL: String
   var model: String
-  var apiKey: String { didSet { apiKeyEdited = true } }
+  var apiKey: String {
+    didSet { if apiKey != oldValue { apiKeyEdited = true } }
+  }
   private(set) var apiKeyEdited = false
 
   private static let providerKey = "aiAdvisor.provider"

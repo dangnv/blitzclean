@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Add Vietnamese localization, Đmobi information, optional donation links, and safe quick actions in Overview.
+- Add developer-aware cleanup checks and an on-demand AI Advisor with confirmation before actions.
+- Honor kept folders and reviewed folder identities during developer cleanup; preserve partial-failure reasons.
+- Bound command execution when child processes retain pipes, and recheck app identity before restart.
+- Preserve API keys when Keychain is unavailable or a field writes the same value; report credential errors.
+- Restrict PayPal links to supported donation/payment destinations and block redirect parameters.
+
 ## 1.8.0 - 2026-11-18
 
 - See used and free space for each connected drive, including external SSDs, in Overview, Storage and the menu bar.

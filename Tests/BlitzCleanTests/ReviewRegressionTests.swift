@@ -7,6 +7,60 @@ import Testing
 @testable import BlitzClean
 
 struct ReviewRegressionTests {
+  @Test @MainActor func unchangedSecureFieldWriteCannotDeleteAnUnreadKey() {
+    let defaults = TestDefaults("unchanged-key-binding").defaults
+    defaults.set(AIAdvisorProvider.openAI.rawValue, forKey: "aiAdvisor.provider")
+    let failure = AIAdvisorKeychain.Failure(status: errSecInteractionNotAllowed)
+    var locked = true
+    let model = AIAdvisorModel(
+      defaults: defaults,
+      readKey: { _ in
+        if locked { throw failure }
+        return "existing-key"
+      },
+      writeKey: { _, _ in Issue.record("An unchanged binding must not mutate Keychain") })
+    model.config.apiKey = ""
+    #expect(!model.config.apiKeyEdited)
+    #expect(!model.saveConfig())
+    locked = false
+    #expect(model.saveConfig())
+    #expect(model.config.apiKey == "existing-key")
+    model.config.apiKey = "existing-key"
+    #expect(!model.config.apiKeyEdited)
+    #expect(model.saveConfig())
+  }
+
+  @Test func explicitKeyEditsStayDirtyEvenWhenReverted() throws {
+    let defaults = TestDefaults("explicit-key-edit").defaults
+    var config = AIAdvisorConfig.preferences(defaults: defaults)
+    config.provider = .openAI
+    try config.reloadAPIKey(readKey: { _ in "stored" })
+    config.apiKey = "new"
+    config.apiKey = "stored"
+    #expect(config.apiKeyEdited)
+    config.apiKey = ""
+    var written: [String] = []
+    try config.save(defaults: defaults, writeKey: { value, _ in written.append(value) })
+    #expect(written == [""])
+    #expect(!config.apiKeyEdited)
+  }
+
+  @Test func dependencyRemovalRequestRejectsAReplacedDirectory() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let path = root.appendingPathComponent("node_modules").path
+    try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
+    let canonical = try #require(ReviewFile.canonicalPath(path))
+    let identity = try #require(DirectoryIdentity.read(canonical))
+    let request = DeveloperArtifactCleanup.removalRequest(canonical, identity: identity)
+    try FileManager.default.moveItem(atPath: canonical, toPath: canonical + "-reviewed")
+    try FileManager.default.createDirectory(atPath: canonical, withIntermediateDirectories: true)
+    try Data("keep".utf8).write(to: URL(fileURLWithPath: canonical + "/new.txt"))
+    #expect(throws: RemovalGate.Refusal.changed) { try RemovalGate.remove(request) }
+    #expect(FileManager.default.fileExists(atPath: canonical + "/new.txt"))
+  }
+
   @Test func keychainUpdateFailurePreservesExistingKeyAndReportsStatus() {
     var calls: [String] = []
     #expect(throws: AIAdvisorKeychain.Failure(status: errSecAuthFailed)) {

@@ -2,10 +2,7 @@
   "schema": 1,
   "checks": [
     [
-      "node",
-      "/Users/dangnv/.local/share/jang-agent-workflow/quiet-run.mjs",
-      "--",
-      "./scripts/check.sh"
+      "./scripts/review-check.sh"
     ]
   ],
   "context": [
