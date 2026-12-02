@@ -8,7 +8,7 @@ final class AIAdvisorModel: ObservableObject {
     let message: String
   }
 
-  @Published var config: AIAdvisorConfig = .load()
+  @Published var config: AIAdvisorConfig
   @Published var question: String = ""
   @Published private(set) var isDiagnosing = false
   @Published private(set) var diagnosisGeneration: Int = 0
@@ -22,6 +22,10 @@ final class AIAdvisorModel: ObservableObject {
   @Published private(set) var backgroundFindings: [BackgroundFinding] = []
   @Published private(set) var bootedSimulators: [SimulatorDeviceInfo] = []
   private var diagnosedLeftovers: [Int32: LeftoverProcess] = [:]
+  private let defaults: UserDefaults
+  private let readKey: (String) throws -> String?
+  private let writeKey: (String, String) throws -> Void
+  private var keyReadFailed = false
 
   struct DiagnosisPayload: Sendable {
     let text: String
@@ -95,12 +99,47 @@ final class AIAdvisorModel: ObservableObject {
     "Audit background services, VMs, and idle dev tools I can turn off.",
   ]
 
-  func updateProvider(_ provider: AIAdvisorProvider) {
-    config.switchProvider(to: provider)
+  init(
+    defaults: UserDefaults = .standard,
+    readKey: @escaping (String) throws -> String? = { try AIAdvisorKeychain.read(account: $0) },
+    writeKey: @escaping (String, String) throws -> Void = {
+      try AIAdvisorKeychain.write($0, account: $1)
+    }
+  ) {
+    self.defaults = defaults
+    self.readKey = readKey
+    self.writeKey = writeKey
+    config = .preferences(defaults: defaults)
+    do { config = try .load(defaults: defaults, readKey: readKey) } catch {
+      keyReadFailed = true
+      errorMessage = error.localizedDescription
+    }
   }
 
-  func saveConfig() {
-    config.save()
+  func updateProvider(_ provider: AIAdvisorProvider) {
+    do {
+      try config.switchProvider(
+        to: provider, defaults: defaults, readKey: readKey, writeKey: writeKey)
+      keyReadFailed = false
+      errorMessage = nil
+    } catch { errorMessage = error.localizedDescription }
+  }
+
+  @discardableResult
+  func saveConfig() -> Bool {
+    do {
+      if keyReadFailed, config.provider.requiresAPIKey, !config.apiKeyEdited {
+        // Retry a locked/unavailable Keychain without discarding unsaved endpoint/model edits.
+        try config.reloadAPIKey(readKey: readKey)
+      }
+      try config.save(defaults: defaults, writeKey: writeKey)
+      keyReadFailed = false
+      errorMessage = nil
+      return true
+    } catch {
+      errorMessage = error.localizedDescription
+      return false
+    }
   }
 
   func diagnose(
@@ -117,7 +156,7 @@ final class AIAdvisorModel: ObservableObject {
     let trimmed = (prompt ?? question).trimmingCharacters(in: .whitespacesAndNewlines)
     let activePrompt = trimmed.isEmpty ? L10n.tr(Self.quickPrompts[0]) : trimmed
     question = activePrompt
-    config.save()
+    guard saveConfig() else { return }
 
     isDiagnosing = true
     errorMessage = nil

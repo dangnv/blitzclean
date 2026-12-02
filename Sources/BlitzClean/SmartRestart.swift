@@ -262,10 +262,13 @@ enum SmartRestart {
     }
 
     let runningChrome = await MainActor.run { NSRunningApplication(processIdentifier: pid) }
+    let nativeIdentity = DevProcessIdentity.read(pid)
     let liveArgv = await Task.detached(priority: .userInitiated) {
       ProcessArguments.read(pid)
     }.value
     guard let runningChrome,
+      matchesReviewedApp(app, current: descriptor(runningChrome)),
+      let nativeIdentity,
       runningChrome.bundleIdentifier == chromeBundleID,
       runningChrome.bundleURL == app.bundleURL,
       isPrimaryUserChrome(argv: liveArgv, bundlePath: bundlePath, defaultProfileDir: profileDir)
@@ -274,7 +277,10 @@ enum SmartRestart {
         succeeded: false, message: formatMessage(.chromeIdentityChanged, language: language))
     }
 
-    _ = kill(pid, SIGTERM)
+    guard ProcessSignal.send(.init(expected: nativeIdentity, signal: SIGTERM)).wasSent else {
+      return Outcome(
+        succeeded: false, message: formatMessage(.chromeIdentityChanged, language: language))
+    }
     for _ in 0..<40 {
       let terminated = await MainActor.run { runningChrome.isTerminated }
       if terminated { break }
@@ -317,15 +323,15 @@ enum SmartRestart {
     let pid = app.processID
     let runningApp = await MainActor.run { NSRunningApplication(processIdentifier: pid) }
     guard let runningApp,
-      runningApp.bundleURL == app.bundleURL,
-      runningApp.bundleIdentifier == app.bundleIdentifier,
-      runningApp.launchDate == app.launchDate
+      matchesReviewedApp(app, current: descriptor(runningApp))
     else {
       return Outcome(
         succeeded: false,
         message: formatMessage(.appIdentityChanged(app.name), language: language))
     }
-    let sent = await MainActor.run { runningApp.terminate() }
+    let sent = await MainActor.run {
+      matchesReviewedApp(app, current: descriptor(runningApp)) && runningApp.terminate()
+    }
     guard sent else {
       return Outcome(
         succeeded: false,
@@ -361,5 +367,25 @@ enum SmartRestart {
       succeeded: true,
       message: formatMessage(
         .appRestarted(name: app.name, before: before, after: after), language: language))
+  }
+
+  static func matchesReviewedApp(_ expected: MemoryApp, current: MemoryAppDescriptor?) -> Bool {
+    guard let current, let launched = current.launchDate,
+      expected.launchDate == launched,
+      current.processID == expected.processID,
+      current.bundleIdentifier == expected.bundleIdentifier,
+      current.bundleURL == expected.bundleURL,
+      expected.isTerminationEligible
+    else { return false }
+    return true
+  }
+
+  private static func descriptor(_ app: NSRunningApplication) -> MemoryAppDescriptor? {
+    guard !app.isTerminated, let bundleURL = app.bundleURL else { return nil }
+    return .init(
+      processID: app.processIdentifier, name: app.localizedName ?? "",
+      bundleIdentifier: app.bundleIdentifier,
+      bundleURL: bundleURL, protectionReason: nil, isActive: app.isActive,
+      launchDate: app.launchDate)
   }
 }

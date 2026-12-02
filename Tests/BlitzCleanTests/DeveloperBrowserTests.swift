@@ -5,6 +5,49 @@ import Testing
 
 @Suite(.serialized)
 struct DeveloperBrowserTests {
+  @Test(arguments: [false, true])
+  func worktreeRemovalHonorsKeepAlways(_ force: Bool) throws {
+    let fixture = try DeveloperFixture()
+    defer { fixture.remove() }
+    var assessment = try fixture.worktree()
+    if force {
+      try fixture.write(.init(path: "linked/kept/unsaved.txt", value: "must survive"))
+      assessment = fixture.inspect(assessment.record)
+    }
+    let defaults = UserDefaults.standard
+    let key = "driveAnalysis.keptFolders"
+    let previous = defaults.object(forKey: key)
+    defer {
+      if let previous {
+        defaults.set(previous, forKey: key)
+      } else {
+        defaults.removeObject(forKey: key)
+      }
+    }
+    let uuid = try URL(fileURLWithPath: "/").resourceValues(forKeys: [.volumeUUIDStringKey])
+      .volumeUUIDString
+    let drive = StorageDrive(
+      path: "/", name: "Fixture", internalDisk: true, browsable: true,
+      available: 1, total: 2, volumeID: uuid)
+    let protection = DriveKeptFolders(drive: drive)
+    let protectedPath = assessment.record.path + (force ? "/kept" : "")
+    protection.set([try #require(protection.relative(protectedPath))])
+    #expect(DriveKeptFolders.blocksRemoval(assessment.record.path))
+    let artifact = fixture.artifact(assessment)
+    if force { #expect(DeveloperArtifactCleanup.canForce(artifact)) }
+    let result =
+      force
+      ? DeveloperArtifactCleanup.forceRemoveWorktree(artifact)
+      : DeveloperArtifactCleanup.remove(artifact)
+    #expect(!result.removed)
+    #expect(
+      result.message == L10n.tr("This location is protected by Keep always in drive cleanup."))
+    #expect(FileManager.default.fileExists(atPath: assessment.record.path + "/source.txt"))
+    if force { #expect(FileManager.default.fileExists(atPath: protectedPath + "/unsaved.txt")) }
+    #expect(
+      try GitWorktrees.list(fixture.root).get().contains { $0.path == assessment.record.path })
+  }
+
   @Test @MainActor
   func queuesTwoRemovalsAndRemovesCompletedRowsWithReceipts() async throws {
     let fixture = try DeveloperFixture()

@@ -1618,6 +1618,25 @@ enum LocalizationCatalogVI {
     "Opens PayPal securely in your browser.": "Mở trang PayPal an toàn trên trình duyệt của bạn.",
     "Donate via PayPal": "Ủng hộ qua PayPal",
 
+    // MARK: - File Safety and Keychain Errors
+    "This path is not a plain location on disk, so it was kept.":
+      "Đường dẫn không hợp lệ nên mục này được giữ lại.",
+    "A folder above this item is a link, so it was kept.":
+      "Thư mục cha là liên kết nên mục này được giữ lại.",
+    "This item is already gone.": "Mục này không còn tồn tại.",
+    "This item changed since it was checked. Scan again before removing it.":
+      "Mục này đã thay đổi. Hãy quét lại trước khi xóa.",
+    "This volume is read-only.": "Ổ đĩa này chỉ cho phép đọc.",
+    "This location is protected by Keep always in drive cleanup.":
+      "Vị trí này được bảo vệ bởi Luôn giữ lại trong mục dọn ổ đĩa.",
+    "Mounted volume · eject it in Finder": "Ổ đĩa đang gắn · hãy tháo trong Finder",
+    "It changed since the scan.": "Mục này đã thay đổi kể từ lần quét.",
+    "It was opened or changed since the scan.": "Mục này đã được mở hoặc sửa kể từ lần quét.",
+    "It is open in another app.": "Mục này đang mở trong ứng dụng khác.",
+    "The open-file check could not finish.": "Chưa kiểm tra xong các tệp đang mở.",
+    "Could not access the API key in Keychain (error %d). Unlock Keychain and try again.":
+      "Không truy cập được API key trong Keychain (lỗi %d). Hãy mở khóa Keychain rồi thử lại.",
+
     // MARK: - Overview Safe Quick Actions
     "Safe quick actions": "Có thể làm ngay & an toàn",
     "Safe to run right now · no personal files touched":

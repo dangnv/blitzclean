@@ -4,12 +4,14 @@ import Foundation
 enum PersonalTrashError: LocalizedError {
   case changed, used, open, unverified
 
-  var errorDescription: String? {
+  var errorDescription: String? { localizedDescription(in: L10n.currentLanguage) }
+
+  func localizedDescription(in language: AppLanguage) -> String {
     switch self {
-    case .changed: "It changed since the scan."
-    case .used: "It was opened or changed since the scan."
-    case .open: "It is open in another app."
-    case .unverified: "The open-file check could not finish."
+    case .changed: L10n.tr("It changed since the scan.", language: language)
+    case .used: L10n.tr("It was opened or changed since the scan.", language: language)
+    case .open: L10n.tr("It is open in another app.", language: language)
+    case .unverified: L10n.tr("The open-file check could not finish.", language: language)
     }
   }
 }

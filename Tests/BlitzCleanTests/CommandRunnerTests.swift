@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Testing
 
@@ -73,6 +74,67 @@ struct CommandRunnerTests {
       [.posixPermissions: 0], ofItemAtPath: root.appendingPathComponent("locked").path)
     let bytes = try #require(DiskUsage.allocatedBytes(.init(path: root.path, timeout: 10)))
     #expect(bytes >= 256 * 1_024)
+  }
+
+  @Test(arguments: ["/bin/sleep 2 & exit 0", "/bin/sleep 2 >/dev/null & exit 0"])
+  func deadlineIncludesPipesHeldByOrphanedChildren(_ script: String) {
+    let started = Date.now
+    let output = run(.init(executable: "/bin/sh", arguments: ["-c", script], timeout: 0.1))
+    #expect(output.ending == .timedOut)
+    #expect(Date.now.timeIntervalSince(started) < 1.5)
+  }
+
+  @Test(arguments: [true, false])
+  func killsTermIgnoringChildrenEvenAfterTheirParentExits(_ holdsPipes: Bool) throws {
+    let redirection = holdsPipes ? "" : " >/dev/null 2>&1"
+    let script =
+      TestProcesses.guardLine + "\n(trap '' TERM; echo ready >&2; sleep 4)" + redirection
+      + " & echo $!; sleep 30"
+    let started = Date.now
+    let output = run(.init(executable: "/bin/sh", arguments: ["-c", script], timeout: 0.3))
+    let pid = try #require(Int32(output.text.trimmingCharacters(in: .whitespacesAndNewlines)))
+    let child = TestProcesses.adopt(pid)
+    defer { child.stop() }
+    if holdsPipes { #expect(output.errors.contains("ready")) }
+    #expect(output.ending == .timedOut)
+    #expect(Date.now.timeIntervalSince(started) < 3)
+    #expect(!child.isRunning)
+  }
+
+  @Test @MainActor
+  func observesFastExitsWhileTheCallingActorIsBusy() {
+    for _ in 0..<20 {
+      let started = Date.now
+      let output = run(.init(executable: "/bin/echo", arguments: ["done"], timeout: 1))
+      #expect(output.ending == .exited(0))
+      #expect(output.text == "done\n")
+      #expect(Date.now.timeIntervalSince(started) < 1)
+    }
+  }
+
+  @Test
+  func commandThatClosesItsPipesStillHasADeadline() {
+    let started = Date.now
+    let output = run(
+      .init(
+        executable: "/bin/sh", arguments: ["-c", "exec >/dev/null 2>&1; sleep 10"], timeout: 0.1))
+    #expect(output.ending == .timedOut)
+    #expect(Date.now.timeIntervalSince(started) < 3)
+  }
+
+  @Test
+  func waitingForACommandDoesNotBusySpin() {
+    func cpuSeconds() -> Double {
+      var usage = rusage()
+      getrusage(RUSAGE_SELF, &usage)
+      return Double(usage.ru_utime.tv_sec + usage.ru_stime.tv_sec)
+        + Double(usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) / 1_000_000
+    }
+    let before = cpuSeconds()
+    let output = run(.init(executable: "/bin/sleep", arguments: ["2"], timeout: 4))
+    let cpu = cpuSeconds() - before
+    #expect(output.ending == .exited(0))
+    #expect(cpu < 0.5, "Waiting used \(cpu) CPU seconds for a two-second sleep")
   }
 
   private struct Spec {

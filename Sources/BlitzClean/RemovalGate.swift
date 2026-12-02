@@ -38,14 +38,21 @@ enum RemovalGate {
     case changed
     case readOnlyVolume
 
-    var errorDescription: String? {
+    var errorDescription: String? { localizedDescription(in: L10n.currentLanguage) }
+
+    func localizedDescription(in language: AppLanguage) -> String {
       switch self {
-      case .notNormalized: "This path is not a plain location on disk, so it was kept."
-      case .linkedParent: "A folder above this item is a link, so it was kept."
-      case .protectedLocation(let reason): reason
-      case .missing: "This item is already gone."
-      case .changed: "This item changed since it was checked. Scan again before removing it."
-      case .readOnlyVolume: "This volume is read-only."
+      case .notNormalized:
+        L10n.tr("This path is not a plain location on disk, so it was kept.", language: language)
+      case .linkedParent:
+        L10n.tr("A folder above this item is a link, so it was kept.", language: language)
+      case .protectedLocation(let reason): L10n.tr(reason, language: language)
+      case .missing: L10n.tr("This item is already gone.", language: language)
+      case .changed:
+        L10n.tr(
+          "This item changed since it was checked. Scan again before removing it.",
+          language: language)
+      case .readOnlyVolume: L10n.tr("This volume is read-only.", language: language)
       }
     }
   }

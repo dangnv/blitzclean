@@ -10,6 +10,7 @@ struct StorageBreakdownScanner: Sendable {
 
   var timing: @Sendable (Timing) -> Void = { _ in }
   var measure: @Sendable (String) -> DependencyFootprint? = DependencyFileScan.measure
+  var readProcesses: @Sendable () -> [ProjectProcessInfo]? = { ProjectProcessScanner().processes() }
 
   struct Request {
     /// Limits the scan to one folder the user chose; nil checks every project location.
@@ -31,7 +32,7 @@ struct StorageBreakdownScanner: Sendable {
       categories.append(simulators)
       onUpdate(.category(simulators))
     }
-    let activeProcesses = ProjectProcessScanner().processes()
+    let activeProcesses = readProcesses()
     let activeWorkingDirectories = Set((activeProcesses ?? []).map(\.workingDirectory))
 
     let projectRoots = existingPaths(
@@ -71,7 +72,7 @@ struct StorageBreakdownScanner: Sendable {
     let root = input.root
     let discovery = DependencyFileScan.discoverWithin(
       .init(root: root, deadline: .now.addingTimeInterval(15), maximumEntries: 150_000))
-    let processes = ProjectProcessScanner().processes()
+    let processes = readProcesses()
     let category = nodeModulesCategory(
       .init(
         roots: discovery.paths,

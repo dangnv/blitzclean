@@ -72,7 +72,9 @@ struct StorageGuidanceTests {
       !StorageGuidance.read("/Volumes/harddrive/app/node_modules").reason.contains("checks passed"))
   }
 
-  @Test func selectedLocationScanFindsRebuildableDataWithoutScanningHome() throws {
+  @Test(arguments: [true, false])
+  func selectedLocationScanFindsRebuildableDataWithoutScanningHome(_ processesReadable: Bool) throws
+  {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let project = root.appendingPathComponent("project")
@@ -81,7 +83,9 @@ struct StorageGuidanceTests {
     try Data("{}".utf8).write(to: project.appendingPathComponent("package.json"))
     try Data("{}".utf8).write(to: project.appendingPathComponent("package-lock.json"))
     let path = try #require(ReviewFile.canonicalPath(root.path))
-    let scanner = StorageBreakdownScanner(measure: { _ in .init(allocated: 4096, content: 10) })
+    let scanner = StorageBreakdownScanner(
+      measure: { _ in .init(allocated: 4096, content: 10) },
+      readProcesses: { processesReadable ? [] : nil })
     let result = scanner.scan(.init(projectRoot: path, onUpdate: { _ in }))
     #expect(
       result.categories.allSatisfy {
@@ -90,7 +94,9 @@ struct StorageGuidanceTests {
     let dependency = try #require(
       result.categories.flatMap(\.items).first { $0.cleanupKind == .nodeModules })
     #expect(dependency.path.hasSuffix("/project/node_modules"))
-    #expect(dependency.cleanupAvailability == .ready)
+    #expect(
+      dependency.cleanupAvailability
+        == (processesReadable ? .ready : .blocked("Running processes could not be checked")))
   }
 
   @Test func generatedCleanupCannotExpandOutsideTheSelectedFolder() throws {

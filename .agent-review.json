@@ -2,30 +2,10 @@
   "schema": 1,
   "checks": [
     [
-      "xcrun",
-      "swift-format",
-      "lint",
-      "--strict",
-      "--recursive",
-      "Sources",
-      "Tests",
-      "Package.swift"
-    ],
-    [
-      "swift",
-      "test",
-      "--no-parallel",
-      "-j",
-      "2",
-      "--filter",
-      "AboutAndSafeActionsTests|DriveBreakdownTests|DockerStorageTests|LocalizationTests|MenuBarMonitoringTests|MeasuredResultTests|DashboardAuditTests|AppUpdateControllerTests|OverviewProblemTests|OverviewNameTests|OverviewBuilderTests|SidebarInsightTests|OldFilesTests|ResourceLeaderTests|LargeFileTests|BackgroundCostTests|PressurePublishingTests|Phase1And2Tests|AIThreadsTests|BackgroundLoadTests|DashboardRenderTests|StorageGuidanceTests|LeftoverProcessTests|SimulatorDeviceTests"
-    ],
-    [
-      "plutil",
-      "-lint",
-      "support/Info.plist",
-      "support/Emergency-Info.plist",
-      "support/BlitzClean.entitlements"
+      "node",
+      "/Users/dangnv/.local/share/jang-agent-workflow/quiet-run.mjs",
+      "--",
+      "./scripts/check.sh"
     ]
   ],
   "context": [

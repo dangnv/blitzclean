@@ -388,20 +388,20 @@ struct Phase1And2Tests {
       if value.isEmpty { keyStore.removeValue(forKey: account) } else { keyStore[account] = value }
     }
 
-    var cfg = AIAdvisorConfig.load(defaults: defaults, readKey: readKey)
+    var cfg = try AIAdvisorConfig.load(defaults: defaults, readKey: readKey)
     #expect(cfg.provider == .localCLI)
-    cfg.switchProvider(to: .openAI, defaults: defaults, readKey: readKey, writeKey: writeKey)
+    try cfg.switchProvider(to: .openAI, defaults: defaults, readKey: readKey, writeKey: writeKey)
     cfg.baseURL = "https://custom.openai.example/v1"
     cfg.model = "custom-gpt"
     cfg.apiKey = "test-key-openai"
-    cfg.save(defaults: defaults, writeKey: writeKey)
+    try cfg.save(defaults: defaults, writeKey: writeKey)
 
-    cfg.switchProvider(to: .anthropic, defaults: defaults, readKey: readKey, writeKey: writeKey)
+    try cfg.switchProvider(to: .anthropic, defaults: defaults, readKey: readKey, writeKey: writeKey)
     #expect(cfg.baseURL == AIAdvisorProvider.anthropic.defaultBaseURL)
     #expect(cfg.model == AIAdvisorProvider.anthropic.defaultModel)
     #expect(cfg.apiKey.isEmpty)
 
-    cfg.switchProvider(to: .openAI, defaults: defaults, readKey: readKey, writeKey: writeKey)
+    try cfg.switchProvider(to: .openAI, defaults: defaults, readKey: readKey, writeKey: writeKey)
     #expect(cfg.baseURL == "https://custom.openai.example/v1")
     #expect(cfg.model == "custom-gpt")
     #expect(cfg.apiKey == "test-key-openai")

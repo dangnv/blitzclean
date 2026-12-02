@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 
 /// Runs a short-lived command with a deadline, bounded output, and no inherited terminal.
-/// On timeout or overflow the command and every process it started are stopped.
+/// On timeout or overflow, stops the verified command group and bounds the remaining pipe I/O.
 enum CommandRunner {
   struct Environment: Sendable {
     let set: [String: String]
@@ -65,50 +65,111 @@ enum CommandRunner {
       return .init(ending: .notStarted, data: Data(), errors: error.localizedDescription)
     }
     let processID = process.processIdentifier
-    let stop = CommandStop()
-    let finished = DispatchSemaphore(value: 0)
+    // Foundation starts tasks in their own group on macOS. Only signal the group when verified,
+    // so an inherited group can never include BlitzClean or unrelated callers.
+    let group = getpgid(processID) == processID ? processID : nil
+    // Foundation's exit observation needs a run loop. Pump it on a dedicated waiter instead
+    // of relying on isRunning to change while the caller is polling pipes synchronously.
+    let completion = CommandCompletion()
     BlockingThread.start {
-      guard finished.wait(timeout: .now() + request.timeout) == .timedOut,
-        process.isRunning, stop.mark(.timedOut)
-      else { return }
-      stopTree(.init(root: processID, signal: SIGTERM))
-      if finished.wait(timeout: .now() + 1) == .timedOut, process.isRunning {
-        stopTree(.init(root: processID, signal: SIGKILL))
+      process.waitUntilExit()
+      completion.finish()
+    }
+    let handles = [output.fileHandleForReading, errors.fileHandleForReading]
+    let inputHandle = input?.fileHandleForWriting
+    for handle in handles + (inputHandle.map { [$0] } ?? []) {
+      let fd = handle.fileDescriptor
+      _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK)
+    }
+    if let inputHandle { _ = fcntl(inputHandle.fileDescriptor, F_SETNOSIGPIPE, 1) }
+    defer {
+      for handle in handles { try? handle.close() }
+      try? inputHandle?.close()
+    }
+    let deadline = ProcessInfo.processInfo.systemUptime + max(0, request.timeout)
+    var reason: Ending?
+    var stoppedAt: TimeInterval?
+    var escalated = false
+    var open = [true, true]
+    var inputOpen = inputHandle != nil
+    var inputOffset = 0
+    var data = Data()
+    var diagnostics = Data()
+    var buffer = [UInt8](repeating: 0, count: 65_536)
+
+    func stop(_ signal: Int32) {
+      if let group {
+        // Descendants retain the group after the leader exits, including inherited pipe writers.
+        kill(-group, signal)
+      } else if !completion.isFinished {
+        stopTree(.init(root: processID, signal: signal))
       }
     }
 
-    let workers = DispatchGroup()
-    if let input, let data = request.input {
-      let handle = input.fileHandleForWriting
-      _ = fcntl(handle.fileDescriptor, F_SETNOSIGPIPE, 1)
-      workers.enter()
-      BlockingThread.start {
-        try? handle.write(contentsOf: data)
-        try? handle.close()
-        workers.leave()
+    func groupIsAlive() -> Bool {
+      guard let group else { return false }
+      return kill(-group, 0) == 0 || errno == EPERM
+    }
+
+    while !completion.isFinished || open.contains(true) || inputOpen
+      || (stoppedAt != nil && !escalated && groupIsAlive())
+    {
+      let now = ProcessInfo.processInfo.systemUptime
+      if reason == nil, now >= deadline { reason = .timedOut }
+      if reason != nil, stoppedAt == nil {
+        stoppedAt = now
+        stop(reason == .outputLimit ? SIGKILL : SIGTERM)
+        escalated = reason == .outputLimit
+      }
+      if let stoppedAt {
+        if !escalated, now - stoppedAt >= 1 {
+          stop(SIGKILL)
+          escalated = true
+        }
+        // A child can detach from the group and keep a pipe open. Bound I/O independently too.
+        if now - stoppedAt >= 2 { break }
+      }
+      var polls = handles.enumerated().map { index, handle in
+        pollfd(fd: open[index] ? handle.fileDescriptor : -1, events: Int16(POLLIN), revents: 0)
+      }
+      polls.append(
+        pollfd(fd: inputOpen ? inputHandle!.fileDescriptor : -1, events: Int16(POLLOUT), revents: 0)
+      )
+      _ = poll(&polls, nfds_t(polls.count), 10)
+      for index in 0..<2 where open[index] && polls[index].revents != 0 {
+        let count = Darwin.read(handles[index].fileDescriptor, &buffer, buffer.count)
+        if count > 0 {
+          if index == 0 {
+            if data.count + count > request.maximumBytes {
+              if reason == nil { reason = .outputLimit }
+            } else if reason == nil {
+              data.append(contentsOf: buffer.prefix(count))
+            }
+          } else {
+            diagnostics.append(
+              contentsOf: buffer.prefix(min(count, max(0, 65_536 - diagnostics.count))))
+          }
+        } else if count == 0 || (errno != EAGAIN && errno != EINTR) {
+          open[index] = false
+        }
+      }
+      if inputOpen, let inputHandle, let bytes = request.input, polls[2].revents != 0 {
+        let count = bytes.withUnsafeBytes { raw -> Int in
+          guard let base = raw.baseAddress, inputOffset < raw.count else { return 0 }
+          return Darwin.write(
+            inputHandle.fileDescriptor, base + inputOffset, min(65_536, raw.count - inputOffset))
+        }
+        if count > 0 { inputOffset += count }
+        if inputOffset == bytes.count || (count < 0 && errno != EAGAIN && errno != EINTR) {
+          try? inputHandle.close()
+          inputOpen = false
+        }
       }
     }
-    let diagnostics = CommandBuffer(limit: 65_536)
-    workers.enter()
-    BlockingThread.start {
-      diagnostics.drain(errors.fileHandleForReading)
-      workers.leave()
-    }
-    var data = Data()
-    while let chunk = try? output.fileHandleForReading.read(upToCount: 65_536), !chunk.isEmpty {
-      guard data.count + chunk.count <= request.maximumBytes else {
-        if stop.mark(.outputLimit) { stopTree(.init(root: processID, signal: SIGKILL)) }
-        continue
-      }
-      if stop.reason == nil { data.append(chunk) }
-    }
-    process.waitUntilExit()
-    workers.wait()
-    finished.signal()
     let ending: Ending =
-      stop.reason
+      reason
       ?? (process.terminationReason == .exit ? .exited(process.terminationStatus) : .signaled)
-    return .init(ending: ending, data: data, errors: diagnostics.text)
+    return .init(ending: ending, data: data, errors: String(decoding: diagnostics, as: UTF8.self))
   }
 
   private struct TreeStop {
@@ -125,37 +186,11 @@ enum CommandRunner {
   }
 }
 
-private final class CommandStop: @unchecked Sendable {
+private final class CommandCompletion: @unchecked Sendable {
   private let lock = NSLock()
-  private var stored: CommandRunner.Ending?
-
-  var reason: CommandRunner.Ending? { lock.withLock { stored } }
-
-  func mark(_ reason: CommandRunner.Ending) -> Bool {
-    lock.withLock {
-      guard stored == nil else { return false }
-      stored = reason
-      return true
-    }
-  }
-}
-
-private final class CommandBuffer: @unchecked Sendable {
-  private let lock = NSLock()
-  private let limit: Int
-  private var data = Data()
-
-  init(limit: Int) { self.limit = limit }
-
-  func drain(_ handle: FileHandle) {
-    while let chunk = try? handle.read(upToCount: 16_384), !chunk.isEmpty {
-      lock.withLock {
-        if data.count < limit { data.append(chunk.prefix(limit - data.count)) }
-      }
-    }
-  }
-
-  var text: String { lock.withLock { String(decoding: data, as: UTF8.self) } }
+  private var finished = false
+  var isFinished: Bool { lock.withLock { finished } }
+  func finish() { lock.withLock { finished = true } }
 }
 
 /// Runs blocking pipe I/O and deadlines on a thread of their own. Queued on global dispatch queues

@@ -202,10 +202,7 @@ final class DriveBreakdownModel: ObservableObject {
           freed: total)
         let result = await perform(unit)
         total += result.freed
-        combined.removed += result.outcome.removed
-        combined.skippedOpen += result.outcome.skippedOpen
-        combined.skippedRecent += result.outcome.skippedRecent
-        combined.failed += result.outcome.failed
+        combined.append(result.outcome, unit: unit, language: activeLanguage)
         last = result.outcome.message(
           .init(unit: unit, freed: result.freed), language: AppLocalization.shared.language)
       }
@@ -213,9 +210,7 @@ final class DriveBreakdownModel: ObservableObject {
         message = last
       } else {
         let activeLanguage = AppLocalization.shared.language
-        var summary = combined
-        summary.note = nil
-        message = summary.message(
+        message = combined.message(
           .init(
             unit: .system(
               .init(
@@ -340,6 +335,18 @@ struct DriveRemovalOutcome: Sendable {
   var skippedOpen = 0
   var failed: [String] = []
   var note: String?
+  var notes: [String] = []
+
+  mutating func append(_ outcome: Self, unit: DriveUnit, language: AppLanguage) {
+    removed += outcome.removed
+    skippedRecent += outcome.skippedRecent
+    skippedOpen += outcome.skippedOpen
+    failed += outcome.failed
+    if let note = outcome.note {
+      notes.append("\(unit.localizedTitle(in: language)): \(note)")
+    }
+    notes += outcome.notes
+  }
 
   struct MessageInput {
     let unit: DriveUnit
@@ -373,7 +380,9 @@ struct DriveRemovalOutcome: Sendable {
       parts.append(L10n.format("%d protected by macOS kept.", failed.count, language: language))
     }
     if let note { parts.append(note) }
-    return .init(text: parts.joined(separator: " "), tone: removed.isEmpty ? .warning : .working)
+    parts += notes
+    let hasWarnings = removed.isEmpty || !failed.isEmpty || note != nil || !notes.isEmpty
+    return .init(text: parts.joined(separator: " "), tone: hasWarnings ? .warning : .working)
   }
 }
 

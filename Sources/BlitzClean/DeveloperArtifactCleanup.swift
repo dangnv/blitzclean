@@ -18,6 +18,9 @@ enum DeveloperArtifactCleanup {
     guard let identity = artifact.identity, DirectoryIdentity.read(artifact.path) == identity else {
       return failed("Folder changed. Refresh and review it again.")
     }
+    do { try checkRemoval(artifact.path, identity: identity) } catch {
+      return failed(error.localizedDescription)
+    }
     let kept = WorkspacePreferences.load().filter(\.keepRunning).map(\.directory)
     let active = CleanupActivity.workingDirectories()
     switch artifact.kind {
@@ -60,6 +63,9 @@ enum DeveloperArtifactCleanup {
       }
       guard let safety = DeveloperCommand.gitArguments([expected.repository, artifact.path]) else {
         return failed("This repository defines a filter BlitzClean can't turn off safely.")
+      }
+      do { try checkRemoval(artifact.path, identity: identity) } catch {
+        return failed(error.localizedDescription)
       }
       let result = DeveloperCommand.run(
         .init(
@@ -125,6 +131,9 @@ enum DeveloperArtifactCleanup {
       let current = records.first(where: { $0.path == expected.record.path }),
       current == expected.record
     else { return failed("Worktree changed. Refresh and review it again.") }
+    do { try checkRemoval(artifact.path, identity: identity) } catch {
+      return failed(error.localizedDescription)
+    }
     let assessment = GitWorktrees.inspect(
       .init(
         repository: expected.repository, record: current,
@@ -141,6 +150,9 @@ enum DeveloperArtifactCleanup {
     let before = CleanupVolume.read(artifact.path)
     guard let safety = DeveloperCommand.gitArguments([expected.repository, artifact.path]) else {
       return failed("This repository defines a filter BlitzClean can't turn off safely.")
+    }
+    do { try checkRemoval(artifact.path, identity: identity) } catch {
+      return failed(error.localizedDescription)
     }
     let result = DeveloperCommand.run(
       .init(
@@ -166,6 +178,13 @@ enum DeveloperArtifactCleanup {
     let artifact: DeveloperArtifact
     let active: Set<String>?
     let kept: [String]
+  }
+
+  private static func checkRemoval(_ path: String, identity: DirectoryIdentity) throws {
+    try RemovalGate.check(
+      .init(
+        path: path, expected: .init(device: identity.device, inode: identity.inode),
+        method: .permanent))
   }
 
   static func dependencyBlocker(_ input: DependencyValidation) -> String? {
